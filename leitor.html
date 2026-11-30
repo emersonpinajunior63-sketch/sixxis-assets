@@ -63,6 +63,7 @@
   th, td { text-align: left; padding: 7px 4px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
   th { font-size: 12px; color: #5b6470; font-weight: 600; }
   tr.aberta td { background: #e8f0fe; } tr.feita td { background: #eaf6ec; } tr.canc td { background: #fdecea; color: #9a3a33; }
+  tr.fora td { background: #f4f5f7; color: #5b6470; } tr.fora summary { cursor: pointer; padding: 4px 0; } /* NFs sem produto batizado (30/11/2026) */
   .ck { font-size: 17px; text-align: center; width: 44px; }
   .tag { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 600; }
   .t-ok { background: #e3f3e5; color: var(--ok); } .t-av { background: #fff4d6; color: #8a6200; } .t-er { background: #fde4e4; color: var(--er); } .t-cz { background: var(--cz); color: #5b6470; }
@@ -637,14 +638,23 @@ function processar(txt) {
 const nfsRom = () => S.rom.ordem.map(k => S.rom.nfs[k]).filter(n => n && !n.canc);
 const temSerial = sku => !!S.mapa[sku];
 const pref = sku => S.mapa[sku] ? S.mapa[sku].prefixo : sku;
+// 30/11/2026: a caixa só é exigida do produto que está no mapa E tem caixa batizada EM ESTOQUE (Lifes, SX200 Prime novo…).
+// Produto ainda não batizado (ou com as batizadas esgotadas) é ignorado: fica como as peças, sem bipagem de caixa.
+// Quando um produto novo for batizado e der entrada, ele passa a ser exigido sozinho. (Mesma regra no Leitor.gs.)
 function progresso(n) {
-  const cont = {};
-  Object.keys(S.un).forEach(s => { const u = S.un[s]; if (u.s === ST.EXP && u.chave === n.chave) cont[u.sku] = (cont[u.sku] || 0) + 1; });
-  // Item sem serial (peças, seminovos): conferido pela NF. Se vier caixa com serial (seminova que voltou de devolução,
-  // 18/11/2026), ela pode ser bipada: cx = caixas bipadas, sem exigir (a seminova antiga não tem serial).
-  return n.itens.map(it => temSerial(it.sku) ? { sku: it.sku, qtd: it.qtd, feito: cont[it.sku] || 0, serial: true }
-                                             : { sku: it.sku, qtd: it.qtd, feito: n.etq ? it.qtd : 0, serial: false, cx: cont[it.sku] || 0 });
+  const cont = {}, est = {};
+  Object.keys(S.un).forEach(s => { const u = S.un[s];
+    if (u.s === ST.EST) est[u.sku] = (est[u.sku] || 0) + 1;
+    else if (u.s === ST.EXP && u.chave === n.chave) cont[u.sku] = (cont[u.sku] || 0) + 1; });
+  // Item sem serial exigido (peças, seminovos, produto sem batismo): conferido pela NF. Se vier caixa com serial (seminova
+  // que voltou de devolução, 18/11/2026), ela pode ser bipada: cx = caixas bipadas, sem exigir (a seminova antiga não tem serial).
+  return n.itens.map(it => temSerial(it.sku) && est[it.sku] ? { sku: it.sku, qtd: it.qtd, feito: cont[it.sku] || 0, serial: true, cx: cont[it.sku] || 0 }
+                                             : { sku: it.sku, qtd: it.qtd, feito: n.etq ? it.qtd : 0, serial: false, cx: cont[it.sku] || 0, semBat: temSerial(it.sku) });
 }
+// NF fora da conferência (30/11/2026): nenhum produto exige caixa e nenhuma caixa foi bipada nela. Não precisa bipar nada,
+// não conta no X/Y, não aparece nas pendências e fica no dia dela no "Novo dia".
+const fora = n => !n.canc && progresso(n).every(p => !p.serial && !p.cx);
+let FORA_ABERTO = false;   // lista das NFs fora da conferência aberta na tela
 // ainda cabe caixa deste item? (com serial: até a quantidade; sem serial: até a quantidade de caixas)
 const cabe = p => p.serial ? p.feito < p.qtd : (p.cx || 0) < p.qtd;
 // SKU seminovo (coluna E da SERIAL_MAPA)? Devolve o SKU original dele, ou ''
@@ -665,6 +675,8 @@ function abrir(n) {
   // seminova com serial bipada antes da etiqueta: entra mesmo com a NF já conferida pela nota (18/11/2026)
   const uE = esp && S.un[esp];
   if (uE && !temSerial(uE.sku) && progresso(n).some(p => p.sku === uE.sku && cabe(p))) return expedicao({ tipo: 'serial', v: esp });
+  // NF só com produto sem batismo (30/11/2026): nada a bipar
+  if (fora(n)) return msg(esp ? 'er' : 'ok', rotulo(n) + ' · sem produto batizado', esp ? 'A caixa ' + esp + ' bipada antes NÃO entrou nela' : 'Não precisa bipar nada desta NF');
   if (completo(n)) return msg(esp ? 'er' : 'ok', '✅ ' + rotulo(n) + ' conferida', esp ? 'Já estava completa: a caixa ' + esp + ' bipada antes NÃO entrou nela' : cs.length ? 'Já estava completa' : 'Itens sem serial: conferidos pela nota');
   if (esp) {   // a caixa bipada antes entra agora nesta NF (mesmas checagens de sempre)
     const u = S.un[esp], p = u && progresso(n).find(x => x.sku === u.sku);
@@ -763,8 +775,10 @@ $('rLin').addEventListener('click', e => {
   DESF = b.dataset.desf; DESF_DEST = ABERTA || ''; desfRender();   // com uma NF aberta, o cartão também oferece mover para ela (26/11/2026)
   $('xDesf').scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
+// lista das NFs sem produto batizado: lembra se ficou aberta, porque a tabela é redesenhada a cada leitura (30/11/2026)
+$('rLin').addEventListener('toggle', e => { if (e.target.id === 'rForaDet') FORA_ABERTO = e.target.open; }, true);
 $('xPend').onclick = () => {
-  const nfs = nfsRom(), inc = nfs.filter(n => n.etq && !completo(n)), nao = nfs.filter(n => !n.etq);
+  const nfs = nfsRom().filter(n => !fora(n)), inc = nfs.filter(n => n.etq && !completo(n)), nao = nfs.filter(n => !n.etq);
   const canc = S.rom.ordem.map(k => S.rom.nfs[k]).filter(n => n.canc);
   const li = (n, x) => '<li><b>NF ' + n.nf + '</b> · ' + esc(n.loja) + ' — ' + x + '</li>';
   const box = $('xResumo'); box.classList.remove('hidden');
@@ -780,7 +794,7 @@ function confirmar(btn, rotuloBtn, fn) {
 $('xNovoDia').onclick = function () {
   confirmar(this, 'Novo dia', async () => {
     try { msg('', 'Começando um novo dia…'); await esperarFila(); const r = await api('novoDia'); ABERTA = null; ULTIMAS = [];
-      await carregar(true); msg('ok', 'Novo romaneio aberto', r.ok + ' NF(s) conferidas ficaram no dia anterior · ' + r.leva + ' incompleta(s) passaram para hoje'); }
+      await carregar(true); msg('ok', 'Novo romaneio aberto', r.ok + ' NF(s) conferidas ficaram no dia anterior · ' + r.leva + ' incompleta(s) passaram para hoje' + (r.fora ? ' · ' + r.fora + ' sem produto batizado ficaram no dia anterior' : '')); }
     catch (e) { msg('er', 'Não foi possível', e.message); }
   });
 };
@@ -1689,11 +1703,14 @@ function render() {
   $('gat').style.display = (CFG.leitura === 'gatilho' && ligada) ? 'flex' : 'none';
 
   // expedição
-  const nfs = nfsRom();
+  // 30/11/2026: NF só com produto sem batismo fica fora da conferência (lista recolhida no fim da tabela)
+  const foraL = S.rom.ordem.map(k => S.rom.nfs[k]).filter(n => n && fora(n));
+  const nfs = nfsRom().filter(n => !fora(n));
   $('rCont').textContent = nfs.filter(completo).length + '/' + nfs.length;
-  $('rImpr').innerHTML = S.rom.lotes.length ? 'Romaneio ' + esc(S.rom.id) + ' · lotes: ' + S.rom.lotes.map(l => l[0] + 'º (' + l[1] + ' NFs)').join(' · ') : 'Romaneio ' + esc(S.rom.id);
-  const todas = S.rom.ordem.map(k => S.rom.nfs[k]);
-  $('rVazio').textContent = faturista() ? 'Romaneio vazio. Toque em “Adicionar lote” e escolha os XMLs do Bling e o PDF da etiqueta casada.' : 'Romaneio vazio. Aguarde o faturista adicionar as NFs do dia.';
+  $('rImpr').innerHTML = (S.rom.lotes.length ? 'Romaneio ' + esc(S.rom.id) + ' · lotes: ' + S.rom.lotes.map(l => l[0] + 'º (' + l[1] + ' NFs)').join(' · ') : 'Romaneio ' + esc(S.rom.id)) +
+    (foraL.length ? ' · ' + foraL.length + ' NF(s) sem produto batizado, fora da conferência' : '');
+  const todas = S.rom.ordem.map(k => S.rom.nfs[k]).filter(n => n && !fora(n));
+  $('rVazio').textContent = foraL.length ? 'Nenhuma NF com produto batizado no romaneio: nada para bipar.' : faturista() ? 'Romaneio vazio. Toque em “Adicionar lote” e escolha os XMLs do Bling e o PDF da etiqueta casada.' : 'Romaneio vazio. Aguarde o faturista adicionar as NFs do dia.';
   $('rVazio').classList.toggle('hidden', todas.length > 0);
   // caixas bipadas em cada NF do romaneio: chave → SKU → [seriais] (06/11/2026)
   const cxNF = {};
@@ -1707,10 +1724,11 @@ function render() {
     const p = progresso(n), done = completo(n), ab = ABERTA === n.chave && !done, bx = cxNF[n.chave] || {};
     const sp = S.sep[n.chave], spTag = !sp || sp.sit === SP_ST.FORA ? '' : sp.sit === SP_ST.COL ? ' <span class="tag t-ok">coletada ' + esc(sp.col.slice(6)) + '</span>' : sp.sit === SP_ST.OK ? ' <span class="tag t-ok">separada · ' + sp.volSep + ' vol</span>' : ' <span class="tag t-av">a separar</span>';
     return '<tr class="' + (done ? 'feita' : ab ? 'aberta' : '') + '"><td><b>' + esc(n.nf) + '</b><div class="muted">' + esc(n.loja) + '</div>' + pedTxt(n) + '<span class="tag t-cz">' + (n.envio ? 'ML' : 'DANFE') + '</span>' + spTag + '</td>' +
-      '<td>' + p.map(x => '<div><b>' + esc(x.serial ? pref(x.sku) : x.sku) + '</b> × ' + fmtQ(x.qtd) + (x.serial ? '' : ' <span class="tag t-av">pela NF</span>') +
+      '<td>' + p.map(x => '<div><b>' + esc(x.serial ? pref(x.sku) : x.sku) + '</b> × ' + fmtQ(x.qtd) + (x.serial ? '' : x.semBat ? ' <span class="tag t-cz">sem batismo</span>' : ' <span class="tag t-av">pela NF</span>') +
         (bx[x.sku] ? bx[x.sku].sort().map(s => '<button type="button" class="sers" data-desf="' + esc(s) + '">' + esc(s) + '<span class="x">✕</span></button>').join('') : '') + '</div>').join('') + '</td>' +
       '<td class="ck">' + (n.etq ? '✅' : '⬜') + '</td><td class="ck">' + (done ? '✅' : p.some(x => x.serial && x.feito) ? p.filter(x => x.serial).map(x => x.feito + '/' + fmtQ(x.qtd)).join(' ') : '⬜') + '</td></tr>';
-  }).join('');
+  }).join('') + (foraL.length ? '<tr class="fora"><td colspan="4"><details id="rForaDet"' + (FORA_ABERTO ? ' open' : '') + '><summary><b>' + foraL.length + ' NF(s) sem produto batizado</b> — não precisam de bipagem</summary>' +
+    '<ul class="l">' + foraL.map(n => '<li><b>NF ' + esc(n.nf) + '</b> · ' + esc(n.loja) + (n.ped ? ' · ped. ' + esc(n.ped) : '') + '<br><span class="muted">' + esc(n.itens.map(i => i.sku + ' × ' + fmtQ(i.qtd)).join(', ')) + '</span></li>').join('') + '</ul></details></td></tr>' : '');
 
   // separação (27/11/2026)
   sepRender();
