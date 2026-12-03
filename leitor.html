@@ -113,6 +113,29 @@
   .card.sp { padding: 7px 10px; margin: 6px 0; }
   /* separação no computador: tela mais larga (27/11/2026) */
   body.larga main { max-width: 980px; }
+  /* Separação · visão da EXPEDIÇÃO (03/12/2026): transportadoras → produtos somados. Só leitura, pensada para o celular. */
+  body.sp-simples main { max-width: 560px; }
+  .sx-tit { font-size: 13px; color: #5b6470; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; margin: 6px 2px 8px; }
+  .sx-tr { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 14px; padding: 16px; margin: 0 0 10px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); color: var(--tx); font: inherit; }
+  .sx-tr .ic { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-size: 24px; background: #e8f0fe; flex: none; }
+  .sx-tr .nm { flex: 1; min-width: 0; }
+  .sx-tr .nm b { display: block; font-size: 18px; line-height: 1.2; overflow-wrap: anywhere; }
+  .sx-tr .nm small { display: block; font-size: 13.5px; color: #6b7480; margin-top: 3px; }
+  .sx-tr .seta { font-size: 26px; color: #9aa3ad; flex: none; }
+  .sx-tr.sem .ic { background: #fde4e4; } .sx-tr.sem .nm b { color: var(--er); }
+  .sx-cab { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
+  .sx-cab button { border: 1px solid #cfd5dc; background: #fff; border-radius: 10px; padding: 10px 12px; font-size: 15px; color: var(--tx); flex: none; }
+  .sx-cab div { flex: 1; min-width: 0; }
+  .sx-cab b { display: block; font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; }
+  .sx-cab small { color: #6b7480; font-size: 13.5px; }
+  .sx-pr { display: flex; align-items: center; gap: 14px; background: #fff; border-radius: 12px; padding: 12px 14px; margin: 0 0 8px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .sx-pr .q { flex: none; min-width: 64px; text-align: center; font-size: 26px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .sx-pr .q small { display: block; font-size: 12px; font-weight: 600; color: #6b7480; margin-top: 3px; }
+  .sx-pr .d { flex: 1; min-width: 0; }
+  .sx-pr .d b { display: block; font-size: 16.5px; line-height: 1.25; }
+  .sx-pr .d small { display: block; font-size: 12px; color: #8a929c; margin-top: 2px; }
+  .sx-nada { text-align: center; color: #6b7480; padding: 30px 10px; font-size: 15px; }
+  .sx-troca { display: block; margin: 14px auto 0; border: 0; background: none; color: var(--az); font-size: 13.5px; text-decoration: underline; }
   .sp-res { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12.5px; color: #5b6470; margin-top: 6px; }
   .sp .topo { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
   .sp .topo b.nf { font-size: 15px; }
@@ -238,12 +261,13 @@
 
   <!-- SEPARAÇÃO das vendas por transportadora (27/11/2026) -->
   <section id="t-separacao" class="hidden">
-    <div class="card">
+    <div id="spSimples"></div>
+    <div class="card" id="spCab">
       <div class="row" style="justify-content:space-between;margin-top:0">
         <div><span class="grande" id="spCont">0/0</span> <span class="muted">NFs separadas</span></div>
         <div class="chips" id="spFiltro"><button data-spf="pend">A separar</button><button data-spf="ok">Separadas</button><button data-spf="coleta">Coleta</button><button data-spf="todas">Todas</button></div>
       </div>
-      <div class="row fat" style="margin:6px 0 2px"><button class="btn" id="spAdd" style="flex:1">Adicionar à separação</button><button class="btn claro" id="spNovoDia">Novo dia</button><input type="file" id="spArq" multiple hidden></div>
+      <div class="row fat" style="margin:6px 0 2px"><button class="btn" id="spAdd" style="flex:1">Adicionar à separação</button><button class="btn claro" id="spNovoDia">Novo dia</button><button class="btn claro" id="spVerSimples" title="Ver a tela como a expedição vê">Visão expedição</button><input type="file" id="spArq" multiple hidden></div>
       <p class="muted fat" style="margin:0;font-size:12px">XMLs do Bling (.xml/.zip): entram só aqui, sem bipagem. O lote da Expedição também aparece aqui. Novo dia: tira da tela o que já foi coletado; o que está em aberto continua.</p>
       <div id="spTransp" class="muted"></div>
       <p class="muted" style="margin:4px 0 0;font-size:12px">Toque em cada produto quando separar. NF nova aparece sozinha.</p>
@@ -605,6 +629,7 @@ function ir(t) {
   if (!S) return;
   if (t !== 'menu' && !podeTela(t)) return;
   TELA = t;
+  if (t === 'separacao') SX_T = null;   // a separação sempre abre na lista de transportadoras (03/12/2026)
   document.body.classList.toggle('larga', t === 'separacao');
   ['inicio', 'login', 'menu', 'expedicao', 'separacao', 'saida', 'inventario', 'entrada', 'devolucao', 'situacao', 'batismo'].forEach(x => $('t-' + x).classList.toggle('hidden', x !== t));
   $('leitura').classList.toggle('hidden', !['expedicao', 'saida', 'inventario', 'entrada', 'devolucao', 'situacao'].includes(t));
@@ -618,12 +643,6 @@ function ir(t) {
   render();
 }
 const podeTela = t => t === 'batismo' ? faturista() : t === 'devolucao' || t === 'separacao' ? pode('expedicao') || faturista() : t === 'saida' ? pode('saida_pedido') || faturista() : pode(t);
-// App instalado (03/12/2026): aberto pelo ícone da tela inicial, o leitor já começa na SEPARAÇÃO (o que separar e para qual
-// transportadora), para quem pode ver essa tela. A seta de voltar leva ao menu. Aberto pelo navegador, começa no menu, como antes.
-// ?abrir=separacao no endereço faz o mesmo no navegador.
-const APP_INSTALADO = (() => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || new URL(location.href).searchParams.get('abrir') === 'separacao'; } catch (e) { return false; } })();
-let INICIO_FEITO = false;
-function telaInicial() { const t = !INICIO_FEITO && APP_INSTALADO && podeTela('separacao') ? 'separacao' : 'menu'; INICIO_FEITO = true; return t; }
 document.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
 $('hVoltar').onclick = () => ir('menu');
 
@@ -1011,6 +1030,11 @@ function sepRender() {
   const nOk = conta.filter(spSep).length, nPend = conta.length - nOk;
   $('spBadge').textContent = nPend ? nPend : ''; $('spBadge').classList.toggle('hidden', !nPend || !podeTela('separacao'));
   if (TELA !== 'separacao') return;
+  const simples = spSimples();
+  document.body.classList.toggle('sp-simples', simples); document.body.classList.toggle('larga', !simples);
+  ['spCab', 'spMsg', 'spLista'].forEach(id => $(id).classList.toggle('hidden', simples));
+  $('spSimples').classList.toggle('hidden', !simples);
+  if (simples) return sxRender(conta);
   $('spCont').textContent = nOk + '/' + conta.length;
   document.querySelectorAll('[data-spf]').forEach(b => b.classList.toggle('on', b.dataset.spf === SP_FILTRO));
   // resumo por transportadora (para a coleta): NFs e volumes (separados, ou os da NF enquanto não separou)
@@ -1035,6 +1059,58 @@ function sepRender() {
   }
   spPintar(cards || [{ ch: '', html: h }]);
 }
+// ---------- Visão da EXPEDIÇÃO (03/12/2026) ----------
+// Pedido do usuário: para quem separa, uma tela limpa e só de leitura. Primeiro as TRANSPORTADORAS (botões grandes); ao tocar
+// numa, os PRODUTOS SOMADOS dela (ex.: "10 un · Climatizador SX200 Trend"), sem NF, pedido, cliente, frete nem caixinha de
+// marcar (um toque sem querer não marca nada). Cada produto leva o adesivo da separação por volumes, impresso pelo faturista.
+// Entram as NFs em aberto (a separar e separadas esperando a coleta); coletadas, tiradas da lista e canceladas ficam fora.
+// Quem tem só "Leitor Expedição" vê sempre esta tela. O faturista vê a completa e pode alternar ("Visão expedição").
+let SX_T = null;   // transportadora aberta (null = lista de transportadoras)
+const spSimples = () => !faturista() || ls.get('ldr_spSimples', false);
+// "Climatizador Sixxis SX200 Trend Cor:Preto;Voltagem:220V" → "Climatizador SX200 Trend Preto 220V"
+const sxNome = (d, sku) => String(d || sku || '').replace(/\bSixxis\b/gi, '').replace(/\b(Modelo|Voltagem|Cor|Tamanho|Tensão)\s*:\s*/gi, '')
+  .replace(/;/g, ' ').replace(/\s+-\s+/g, ' ').replace(/\s+/g, ' ').trim() || String(sku || '');
+function sxGrupos(conta) {
+  const g = {};
+  conta.filter(e => e.sit !== SP_ST.COL).forEach(e => {
+    const nome = e.mkt ? (e.canal || 'Marketplace') : (e.tg || e.transp || ''), k = (e.mkt ? '1' : '0') + nome;
+    const x = g[k] = g[k] || { k: k, nome: nome || 'Sem transportadora', mkt: !!e.mkt, sem: !nome, un: 0, vol: 0, pr: {} };
+    x.vol += spSep(e) ? (e.volSep || 0) : (e.vol || 0);
+    e.itens.forEach(it => { const q = Number(it.q) || 0, p = x.pr[it.s] = x.pr[it.s] || { s: it.s, d: sxNome(it.d, it.s), q: 0 }; p.q += q; x.un += q; });
+  });
+  // transportadoras primeiro (A–Z), "sem transportadora" no fim delas, marketplace por último
+  return Object.values(g).sort((a, b) => (a.mkt - b.mkt) || (a.sem - b.sem) || a.nome.localeCompare(b.nome));
+}
+const sxQ = q => fmtQ(Math.round(q * 100) / 100);
+function sxRender(conta) {
+  const gs = sxGrupos(conta), box = $('spSimples');
+  let h;
+  const g = SX_T && gs.find(x => x.k === SX_T);
+  if (SX_T && !g) SX_T = null;   // a transportadora saiu da lista (coletada): volta para as transportadoras
+  if (!S.sepAtivo || S.sepErro) h = '<div class="sx-nada">A separação não está disponível agora.' + (S.sepErro ? '<br>' + esc(S.sepErro) : '') + '</div>';
+  else if (g) {
+    const pr = Object.values(g.pr).sort((a, b) => b.q - a.q || a.d.localeCompare(b.d));
+    h = '<div class="sx-cab"><button type="button" data-sx="voltar">‹ Voltar</button><div><b>' + (g.mkt ? '🏷 ' : '🚚 ') + esc(g.nome) + '</b><small>' +
+        sxQ(g.un) + ' unidade' + (g.un === 1 ? '' : 's') + (g.vol ? ' · ' + g.vol + ' volume' + (g.vol === 1 ? '' : 's') : '') + '</small></div></div>' +
+      (g.sem ? '<div class="aviso" style="margin-bottom:10px">Nota sem transportadora: confirme com o faturista por onde vai sair.</div>' : '') +
+      pr.map(p => '<div class="sx-pr"><div class="q">' + sxQ(p.q) + '<small>un</small></div><div class="d"><b>' + esc(p.d) + '</b><small>' + esc(p.s) + '</small></div></div>').join('');
+  } else if (!gs.length) h = '<div class="sx-nada">✅ Nada para separar agora.<br>As notas novas aparecem aqui sozinhas.</div>';
+  else h = '<div class="sx-tit">Separar por transportadora</div>' + gs.map(x =>
+      '<button type="button" class="sx-tr' + (x.sem ? ' sem' : '') + '" data-sx="' + esc(x.k) + '"><span class="ic">' + (x.mkt ? '🏷' : x.sem ? '⚠' : '🚚') + '</span>' +
+      '<span class="nm"><b>' + esc(x.nome) + '</b><small>' + sxQ(x.un) + ' unidade' + (x.un === 1 ? '' : 's') + (x.vol ? ' · ' + x.vol + ' volume' + (x.vol === 1 ? '' : 's') : '') + '</small></span><span class="seta">›</span></button>').join('');
+  if (faturista()) h += '<button type="button" class="sx-troca" data-sx="completa">Ver a separação completa (faturista)</button>';
+  if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
+}
+$('spSimples').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-sx]'); if (!b) return;
+  const a = b.dataset.sx;
+  if (a === 'voltar') SX_T = null;
+  else if (a === 'completa') { ls.set('ldr_spSimples', false); SX_T = null; }
+  else SX_T = a;
+  sepRender(); window.scrollTo(0, 0);
+});
+$('spVerSimples').onclick = () => { ls.set('ldr_spSimples', true); SX_T = null; sepRender(); window.scrollTo(0, 0); };
+
 // Redesenha só o cartão que mudou (o resto fica como está: um toque em andamento não se perde) e devolve aos campos
 // de volumes o que já foi digitado. Cartão com o campo em uso só é redesenhado quando a pessoa sai dele.
 const SP_HTML = {};
@@ -1970,10 +2046,10 @@ $('manual').addEventListener('keydown', function (e) { if (e.key === 'Enter') { 
 async function iniciar() {
   const cache = ls.get('ldr_ultimo_k', '') === K ? ls.get('ldr_ultimo', null) : null;
   if (cache) {   // abre na hora com o que este aparelho já tinha; a planilha atualiza a tela em seguida
-    try { S = normalizar(cache); FILA.forEach(aplicar); atualizando = true; ir(telaInicial()); } catch (e) { S = null; atualizando = false; }
+    try { S = normalizar(cache); FILA.forEach(aplicar); atualizando = true; ir('menu'); } catch (e) { S = null; atualizando = false; }
   }
   await carregar(true);
-  if (S && TELA === 'menu' && $('t-menu').classList.contains('hidden')) ir(telaInicial());
+  if (S && TELA === 'menu' && $('t-menu').classList.contains('hidden')) ir('menu');
   if (FILA.length) enviar();
   if (S && faturista()) devLista();   // número de devoluções aguardando NF-e no menu
 }
