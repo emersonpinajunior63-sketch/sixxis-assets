@@ -618,6 +618,12 @@ function ir(t) {
   render();
 }
 const podeTela = t => t === 'batismo' ? faturista() : t === 'devolucao' || t === 'separacao' ? pode('expedicao') || faturista() : t === 'saida' ? pode('saida_pedido') || faturista() : pode(t);
+// App instalado (03/12/2026): aberto pelo ícone da tela inicial, o leitor já começa na SEPARAÇÃO (o que separar e para qual
+// transportadora), para quem pode ver essa tela. A seta de voltar leva ao menu. Aberto pelo navegador, começa no menu, como antes.
+// ?abrir=separacao no endereço faz o mesmo no navegador.
+const APP_INSTALADO = (() => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || new URL(location.href).searchParams.get('abrir') === 'separacao'; } catch (e) { return false; } })();
+let INICIO_FEITO = false;
+function telaInicial() { const t = !INICIO_FEITO && APP_INSTALADO && podeTela('separacao') ? 'separacao' : 'menu'; INICIO_FEITO = true; return t; }
 document.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
 $('hVoltar').onclick = () => ir('menu');
 
@@ -1964,10 +1970,10 @@ $('manual').addEventListener('keydown', function (e) { if (e.key === 'Enter') { 
 async function iniciar() {
   const cache = ls.get('ldr_ultimo_k', '') === K ? ls.get('ldr_ultimo', null) : null;
   if (cache) {   // abre na hora com o que este aparelho já tinha; a planilha atualiza a tela em seguida
-    try { S = normalizar(cache); FILA.forEach(aplicar); atualizando = true; ir('menu'); } catch (e) { S = null; atualizando = false; }
+    try { S = normalizar(cache); FILA.forEach(aplicar); atualizando = true; ir(telaInicial()); } catch (e) { S = null; atualizando = false; }
   }
   await carregar(true);
-  if (S && TELA === 'menu' && $('t-menu').classList.contains('hidden')) ir('menu');
+  if (S && TELA === 'menu' && $('t-menu').classList.contains('hidden')) ir(telaInicial());
   if (FILA.length) enviar();
   if (S && faturista()) devLista();   // número de devoluções aguardando NF-e no menu
 }
