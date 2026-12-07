@@ -38,6 +38,20 @@
   #gat { position: absolute; inset: 0; display: none; align-items: flex-end; justify-content: center; padding-bottom: 14px; z-index: 3; }
   #gat span { background: rgba(0,0,0,.6); color: #fff; padding: 8px 14px; border-radius: 20px; font-size: 14px; font-weight: 600; }
   #gat.armado span { background: var(--ok); }
+  /* 07/12/2026: câmera compacta (não ocupa a tela toda) + retorno grande da leitura em cima da câmera */
+  #cam.compacta #reader video { height: 34vh; object-fit: cover; }
+  #busca { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 3; background: rgba(0,0,0,.55); color: #fff; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 20px; white-space: nowrap; pointer-events: none; }
+  #linha { position: absolute; left: 10%; right: 10%; height: 2px; background: rgba(129,199,132,.95); box-shadow: 0 0 8px #4caf50; z-index: 2; pointer-events: none; animation: varre 1.4s ease-in-out infinite alternate; }
+  @keyframes varre { from { top: 14%; } to { top: 86%; } }
+  #flash { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #fff; padding: 12px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+  #flash.on { opacity: 1; }
+  #flash.ok { background: rgba(46,125,50,.86); } #flash.av { background: rgba(249,168,37,.92); color: #222; } #flash.er { background: rgba(198,40,40,.88); }
+  #flash .ic { font-size: 72px; line-height: 1; font-weight: 800; }
+  #flash b { font-size: 21px; margin-top: 6px; overflow-wrap: anywhere; }
+  #flash small { font-size: 14px; margin-top: 4px; max-height: 4.2em; overflow: hidden; }
+  #sync { cursor: pointer; }
+  #sync.parado { color: #fff; background: var(--er); padding: 2px 6px; border-radius: 6px; display: inline-block; }
+  button.sers.pend { border-style: dashed; border-color: #e0b400; background: #fffbea; color: #8a6200; }
   .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
   .btn { border: 0; border-radius: 8px; padding: 10px 14px; font-size: 15px; background: var(--az); color: #fff; }
   .btn.verm { background: var(--er); } .btn.claro { background: #fff; color: var(--tx); border: 1px solid #cfd5dc; }
@@ -223,11 +237,12 @@
   </section>
 
   <div id="leitura" class="hidden">
-    <div id="cam"><div id="reader"></div><div id="achou"></div><div id="gat"><span>Toque aqui para ler</span></div></div>
+    <div id="cam" class="compacta"><div id="reader"></div><div id="achou"></div><div id="linha" class="hidden"></div><div id="busca" class="hidden">🔍 Procurando código…</div><div id="flash"></div><div id="gat"><span>Toque aqui para ler</span></div></div>
     <div class="row">
       <button class="btn" id="bCam">Ligar câmera</button>
       <button class="btn claro hidden" id="bLente" title="Trocar a lente da câmera">🔄 Lente</button>
       <button class="btn claro hidden" id="bLuz" title="Lanterna">🔦</button>
+      <button class="btn claro hidden" id="bTam" title="Tamanho da câmera">⤢ Maior</button>
       <div class="chips"><button data-lt="continuo">Contínuo</button><button data-lt="gatilho">Toque p/ ler</button></div>
     </div>
     <div class="row"><input class="txt" id="manual" placeholder="ou digite / leitor Bluetooth + Enter" autocomplete="off" autocapitalize="characters"></div>
@@ -249,6 +264,7 @@
     <div class="card" style="padding:4px 8px">
       <table><thead><tr><th>NF · loja</th><th>Produto</th><th class="ck">Etiq.</th><th class="ck">Prod.</th></tr></thead><tbody id="rLin"></tbody></table>
       <p class="muted hidden" id="rVazio" style="padding:8px"></p>
+      <p class="muted hidden" id="rPend" style="padding:6px 8px;margin:0">⏳ = lido neste aparelho e ainda indo para a planilha. Os outros aparelhos só veem depois que o ⏳ virar ✅.</p>
     </div>
     <div class="row">
       <button class="btn claro" id="xDesfazer">Desfazer última caixa</button>
@@ -404,7 +420,10 @@
 // ======================= CONFIGURAÇÃO =======================
 // Endereço /exec da implantação do projeto do Painel com acesso "Qualquer pessoa".
 const API_URL = 'https://script.google.com/macros/s/AKfycbxoa2FBttPSApIpOeLxBMWcg1tRoXlzQk5AEbdI1fBE7j2pJ9yeWC6-Zm0pifDcRkW8/exec';
-const POLL_MS = 20000;
+const POLL_MS = 20000;          // atualização da tela (menu, inventário…)
+const POLL_RAPIDO_MS = 10000;   // 07/12/2026: na Expedição e na Separação, onde várias pessoas bipam juntas
+const PARADO_MS = 30000;        // 07/12/2026: leitura na fila há mais que isso = aviso vermelho no topo
+const LIMITE_API = { estado: 30000, bipar: 45000 };   // 07/12/2026: tempo máximo de espera por resposta (o resto: 5 min)
 const TITULOS = { menu: 'Leitor Sixxis', expedicao: 'Expedição', separacao: 'Separação', saida: 'Saída por pedido', inventario: 'Inventário', entrada: 'Entrada', devolucao: 'Devoluções', situacao: 'Situação', batismo: 'Batismo' };
 const ST = { BAT: 'BATIZADA', EST: 'EM ESTOQUE', EXP: 'EXPEDIDA', NL: 'NÃO LOCALIZADA', BX: 'BAIXADA' };
 
@@ -446,11 +465,23 @@ let K = ls.get('ldr_k', '');   // código da sessão (login com usuário e senha
 const CFG = ls.get('ldr_cfg', { leitura: 'continuo' });
 
 // ---------- servidor ----------
-async function api(acao, extra) {
-  const r = await fetch(API_URL + '?leitor=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ acao: acao, k: K }, extra || {})) });
-  const j = await r.json();
-  if (j.erro) { const e = new Error(j.erro); e.semAcesso = !!j.semAcesso; throw e; }
-  return j;
+// 07/12/2026: toda chamada tem tempo máximo. Antes, no iPhone (tela bloqueada, Safari em segundo plano, 4G caindo) a
+// chamada podia ficar pendurada para sempre: o aparelho mostrava "⏳ n enviando" e nada mais saía nem chegava.
+// Reenviar é seguro: a planilha responde "repetido" para a caixa/etiqueta que já gravou.
+async function api(acao, extra, opt) {
+  opt = opt || {};
+  const ms = opt.ms || LIMITE_API[acao] || 300000;
+  const ctl = opt.ctl || (typeof AbortController === 'function' ? new AbortController() : null);
+  const t = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms) : 0;
+  try {
+    const r = await fetch(API_URL + '?leitor=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ acao: acao, k: K }, extra || {})), signal: ctl ? ctl.signal : undefined });
+    const j = await r.json();
+    if (j.erro) { const e = new Error(j.erro); e.semAcesso = !!j.semAcesso; throw e; }
+    return j;
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('A planilha não respondeu a tempo (internet fraca?)');
+    throw e;
+  } finally { clearTimeout(t); }
 }
 
 // ---------- estado (vem da planilha) + fila do que ainda não chegou lá ----------
@@ -496,8 +527,9 @@ function aplicar(ev) {   // efeito local de uma bipagem (na hora e de novo depoi
   else if (ev.tipo === 'desfazerInv' && S.inv) { delete S.inv.b[ev.serial]; const i = S.inv.ord.lastIndexOf(ev.serial); if (i >= 0) S.inv.ord.splice(i, 1); }
 }
 let carregando = false;
+let ultCarga = 0;
 async function carregar(forcar) {
-  if (carregando || !K) return; carregando = true;
+  if (carregando || !K) return; carregando = true; ultCarga = Date.now();
   try {
     const r = await api('estado', { ver: forcar || !S ? '' : S.ver });
     if (!r.mesmo) { S = normalizar(r); FILA.forEach(aplicar); spReaplicar(); ls.set('ldr_ultimo', r); ls.set('ldr_ultimo_k', K); render(); }
@@ -508,20 +540,23 @@ async function carregar(forcar) {
     if (!S) { const c = ls.get('ldr_ultimo', null); if (c) { S = normalizar(c); FILA.forEach(aplicar); spReaplicar(); render(); } else $('inicioTxt').textContent = 'Sem conexão com a planilha: ' + e.message; }
   } finally { carregando = false; if (atualizando) { atualizando = false; syncTxt(); } }
 }
-let enviando = false, timerEnvio = null;
+let enviando = false, timerEnvio = null, enviandoDesde = 0, ENV_CTL = null;
 function enfileirar(ev) {
   ev.id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  ev.em = Date.now();   // 07/12/2026: hora da leitura, para avisar quando fica parada na fila
   FILA.push(ev); salvarFila(); aplicar(ev); syncTxt();
   clearTimeout(timerEnvio); timerEnvio = setTimeout(enviar, 600);
 }
 async function enviar() {
   if (enviando || !FILA.length || !K) return;
-  enviando = true;
+  enviando = true; enviandoDesde = Date.now();
+  const ctl = ENV_CTL = typeof AbortController === 'function' ? new AbortController() : null;
   const lote = FILA.slice(0, 60);
   try {
-    const r = await api('bipar', { eventos: lote });
+    const r = await api('bipar', { eventos: lote }, { ctl: ctl });
     const ids = {}; lote.forEach(e => ids[e.id] = true);
     FILA = FILA.filter(e => !ids[e.id]); salvarFila();
+    if (S) render();   // o ⏳ das caixas enviadas vira ✅
     const recus = (r.res || []).filter(x => x.tipo === 'er');
     if (recus.length) {
       const ev = lote.find(e => e.id === recus[0].id) || {};
@@ -533,22 +568,53 @@ async function enviar() {
     if (e.semAcesso) return semAcesso(e.message);
     online(false);
   } finally {
+    if (ENV_CTL === ctl) ENV_CTL = null;
     enviando = false; syncTxt();
     if (FILA.length) { clearTimeout(timerEnvio); timerEnvio = setTimeout(enviar, navigator.onLine === false ? 8000 : 2500); }
   }
 }
 let estaOnline = true, atualizando = false;
 function online(v) { estaOnline = v; syncTxt(); }
+const tempoTxt = ms => ms < 60000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
 function syncTxt() {
   const el = $('sync'); if (!el) return;
-  if (atualizando) { el.className = 'pend'; el.textContent = '⏳ atualizando…'; }
+  const parada = FILA.length ? Date.now() - (FILA[0].em || Number(String(FILA[0].id).split('-')[0]) || Date.now()) : 0;
+  if (parada > PARADO_MS) { el.className = 'parado'; el.textContent = '⚠ ' + FILA.length + ' sem salvar há ' + tempoTxt(parada) + ' · toque aqui'; }
+  else if (atualizando) { el.className = 'pend'; el.textContent = '⏳ atualizando…'; }
   else if (!estaOnline) { el.className = 'off'; el.textContent = '⚠ sem conexão' + (FILA.length ? ' · ' + FILA.length + ' pendente(s)' : ''); }
   else if (FILA.length) { el.className = 'pend'; el.textContent = '⏳ ' + FILA.length + ' enviando'; }
   else { el.className = ''; el.textContent = '✓ salvo na planilha'; }
 }
-setInterval(() => { if (document.visibilityState === 'visible' && !enviando && S) carregar(false); }, POLL_MS);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) { carregar(false); enviar(); } });
+// 07/12/2026: um relógio só (a cada 4 s) cuida de tudo: atualiza o aviso do topo, tenta de novo o que ficou na fila,
+// destrava envio pendurado e atualiza a tela (10 s na Expedição/Separação, 20 s no resto).
+function destravarEnvio(ms) {   // envio rodando há mais de ms: cancela, para sair de novo
+  if (!enviando || Date.now() - enviandoDesde < ms) return false;
+  if (ENV_CTL) { try { ENV_CTL.abort(); } catch (e) {} } else enviando = false;   // navegador sem AbortController
+  return true;
+}
+setInterval(() => {
+  syncTxt();
+  if (document.visibilityState !== 'visible' || !S) return;
+  destravarEnvio(60000);
+  if (FILA.length && !enviando) enviar();
+  const per = TELA === 'expedicao' || TELA === 'separacao' ? POLL_RAPIDO_MS : POLL_MS;
+  if (!enviando && !carregando && Date.now() - ultCarga >= per) carregar(false);
+}, 4000);
+// Voltou para o leitor (tela desbloqueada, troca de app): o iPhone pode ter matado o envio no meio — manda de novo.
+function voltou() {
+  if (!S) return;
+  if (destravarEnvio(8000)) setTimeout(enviar, 400); else enviar();
+  carregar(false);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') voltou(); });
+window.addEventListener('pageshow', e => { if (e.persisted) voltou(); });
 window.addEventListener('online', () => { enviar(); carregar(false); });
+// toque no aviso do topo: força o envio agora
+$('sync').addEventListener('click', () => {
+  if (!S) return;
+  if (FILA.length) { msg('', 'Enviando de novo ' + FILA.length + ' leitura(s)…', 'Se não sair, confira a internet do aparelho'); if (destravarEnvio(3000)) setTimeout(enviar, 400); else enviar(); }
+  carregar(false);
+});
 
 function semAcesso(t) { mostrarLogin(t); }
 
@@ -608,7 +674,18 @@ function som(tipo) {
 }
 function msg(tipo, titulo, sub) {
   const m = $('msg'); m.className = tipo || ''; m.innerHTML = esc(titulo) + (sub ? '<small>' + esc(sub) + '</small>' : '');
-  if (tipo) som(tipo);
+  if (tipo) { som(tipo); flash(tipo, titulo, sub); }
+}
+// 07/12/2026: resultado GRANDE em cima da câmera (verde ✓ / amarelo ! / vermelho ✕). No iPhone não existe vibração
+// e o som some com a chave do silencioso: a cor na câmera é o retorno que sempre aparece.
+let tFlash = 0;
+function flash(tipo, titulo, sub) {
+  const f = $('flash'); if (!f) return;
+  let on = false; try { on = ligada && !$('leitura').classList.contains('hidden'); } catch (e) {}
+  if (!on) return;
+  f.className = tipo + ' on';
+  f.innerHTML = '<div class="ic">' + (tipo === 'ok' ? '✓' : tipo === 'av' ? '!' : '✕') + '</div><b>' + esc(titulo) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '');
+  clearTimeout(tFlash); tFlash = setTimeout(() => { f.className = tipo; }, tipo === 'ok' ? 900 : 2000);
 }
 
 // ---------- o que foi lido? ----------
@@ -1783,6 +1860,7 @@ function render() {
   document.querySelectorAll('.fat').forEach(x => x.classList.toggle('hidden', !faturista()));
   document.querySelectorAll('[data-lt]').forEach(b => b.classList.toggle('on', b.dataset.lt === CFG.leitura));
   $('gat').style.display = (CFG.leitura === 'gatilho' && ligada) ? 'flex' : 'none';
+  camUi();
 
   // expedição
   // 30/11/2026: NF só com produto sem batismo fica fora da conferência (lista recolhida no fim da tabela)
@@ -1801,14 +1879,18 @@ function render() {
   // nº do pedido no Bling (vem da planilha: Ref. Pedido do XML ou, no marketplace, a aba PEDIDOS_LOJA)
   const pedTxt = n => n.ped ? '<div class="ped">Ped. ' + esc(n.ped) + '</div>' : n.pedLoja ? '<div class="ped esp" title="Pedido ' + esc(n.pedLoja) + ' na loja">Ped. aguardando</div>' : '';
   desfRender();
+  // 07/12/2026: o que foi lido NESTE aparelho e ainda não chegou na planilha aparece com ⏳ (os outros ainda não veem)
+  const pendS = {}, pendEtq = {}, pendCx = {};
+  FILA.forEach(e => { if (e.tipo === 'caixa' && e.serial) { pendS[e.serial] = 1; pendCx[e.chave] = 1; } if (e.tipo === 'etiqueta') pendEtq[e.chave] = 1; });
+  $('rPend').classList.toggle('hidden', !FILA.some(e => e.tipo === 'caixa' || e.tipo === 'etiqueta'));
   $('rLin').innerHTML = todas.map(n => {
     if (n.canc) return '<tr class="canc"><td><b>' + esc(n.nf) + '</b><div>' + esc(n.loja) + '</div>' + pedTxt(n) + '</td><td colspan="3"><b>CANCELADA</b> — não expedir</td></tr>';
     const p = progresso(n), done = completo(n), ab = ABERTA === n.chave && !done, bx = cxNF[n.chave] || {};
     const sp = S.sep[n.chave], spTag = !sp || sp.sit === SP_ST.FORA ? '' : sp.sit === SP_ST.COL ? ' <span class="tag t-ok">coletada ' + esc(sp.col.slice(6)) + '</span>' : sp.sit === SP_ST.OK ? ' <span class="tag t-ok">separada · ' + sp.volSep + ' vol</span>' : ' <span class="tag t-av">a separar</span>';
     return '<tr class="' + (done ? 'feita' : ab ? 'aberta' : '') + '"><td><b>' + esc(n.nf) + '</b><div class="muted">' + esc(n.loja) + '</div>' + pedTxt(n) + '<span class="tag t-cz">' + (n.envio ? 'ML' : 'DANFE') + '</span>' + spTag + '</td>' +
       '<td>' + p.map(x => '<div><b>' + esc(x.serial ? pref(x.sku) : x.sku) + '</b> × ' + fmtQ(x.qtd) + (x.serial ? '' : x.semBat ? ' <span class="tag t-cz">sem batismo</span>' : ' <span class="tag t-av">pela NF</span>') +
-        (bx[x.sku] ? bx[x.sku].sort().map(s => '<button type="button" class="sers" data-desf="' + esc(s) + '">' + esc(s) + '<span class="x">✕</span></button>').join('') : '') + '</div>').join('') + '</td>' +
-      '<td class="ck">' + (n.etq ? '✅' : '⬜') + '</td><td class="ck">' + (done ? '✅' : p.some(x => x.serial && x.feito) ? p.filter(x => x.serial).map(x => x.feito + '/' + fmtQ(x.qtd)).join(' ') : '⬜') + '</td></tr>';
+        (bx[x.sku] ? bx[x.sku].sort().map(s => '<button type="button" class="sers' + (pendS[s] ? ' pend' : '') + '" data-desf="' + esc(s) + '">' + esc(s) + (pendS[s] ? ' ⏳' : '') + '<span class="x">✕</span></button>').join('') : '') + '</div>').join('') + '</td>' +
+      '<td class="ck">' + (n.etq ? (pendEtq[n.chave] ? '⏳' : '✅') : '⬜') + '</td><td class="ck">' + (done ? (pendCx[n.chave] ? '⏳' : '✅') : p.some(x => x.serial && x.feito) ? p.filter(x => x.serial).map(x => x.feito + '/' + fmtQ(x.qtd)).join(' ') : '⬜') + '</td></tr>';
   }).join('') + (foraL.length ? '<tr class="fora"><td colspan="4"><details id="rForaDet"' + (FORA_ABERTO ? ' open' : '') + '><summary><b>' + foraL.length + ' NF(s) sem produto batizado</b> — não precisam de bipagem</summary>' +
     '<ul class="l">' + foraL.map(n => '<li><b>NF ' + esc(n.nf) + '</b> · ' + esc(n.loja) + (n.ped ? ' · ped. ' + esc(n.ped) : '') + '<br><span class="muted">' + esc(n.itens.map(i => i.sku + ' × ' + fmtQ(i.qtd)).join(', ')) + '</span></li>').join('') + '</ul></details></td></tr>' : '');
 
@@ -1900,14 +1982,26 @@ $('rastIn').onkeydown = e => { if (e.key === 'Enter') rastrear($('rastIn').value
 
 // ================= LEITURA: câmera (contínuo ou toque) + teclado =================
 const visto = {};
-let armadoAte = 0;
+let armadoAte = 0, pausaAte = 0;
+const PAUSA_MS = 700;   // 07/12/2026: depois de uma leitura aceita, a câmera espera um instante (o resultado aparece grande)
 function lidoCamera(t) {
   t = String(t || '').trim(); if (!t) return;
   if (CFG.leitura === 'gatilho') { if (Date.now() > armadoAte) return; armadoAte = 0; $('gat').classList.remove('armado'); processar(t); return; }
-  const n = Date.now(), ult = visto[t] || 0; visto[t] = n;
+  const n = Date.now();
+  if (n < pausaAte) return;   // antes de marcar como visto: o código que estava na imagem é lido assim que a pausa acaba
+  const ult = visto[t] || 0; visto[t] = n;
   if (n - ult < 2500) return;
+  pausaAte = n + PAUSA_MS;
   processar(t);
 }
+// pílula "procurando" + linha animada enquanto a câmera está ligada; botão de tamanho (07/12/2026)
+function camUi() {
+  const on = ligada, cont = CFG.leitura !== 'gatilho';
+  $('busca').classList.toggle('hidden', !(on && cont)); $('linha').classList.toggle('hidden', !(on && cont));
+  $('cam').classList.toggle('compacta', !CFG.camGrande);
+  $('bTam').classList.toggle('hidden', !on); $('bTam').textContent = CFG.camGrande ? '⤡ Menor' : '⤢ Maior';
+}
+$('bTam').onclick = () => { CFG.camGrande = !CFG.camGrande; ls.set('ldr_cfg', CFG); camUi(); };
 $('gat').onclick = () => { armadoAte = Date.now() + 2000; $('gat').classList.add('armado'); setTimeout(() => { if (Date.now() > armadoAte) $('gat').classList.remove('armado'); }, 2100); };
 document.querySelectorAll('[data-lt]').forEach(b => b.onclick = () => { CFG.leitura = b.dataset.lt; ls.set('ldr_cfg', CFG); render(); });
 // Câmera própria (12/11/2026, troca do html5-qrcode): o html5-qrcode encolhia o quadro de 1920 px para o tamanho da
@@ -1946,9 +2040,12 @@ function lidos(res, cw, ch, f) {
 }
 function marcar(rs, f) {
   const v = CAM.video, box = $('achou'); if (!v || !v.clientWidth || !v.videoWidth) return;
-  const k = v.clientWidth / (v.videoWidth * f), m = 6;
+  // câmera compacta (07/12/2026): o vídeo é recortado no meio (object-fit: cover) — escala e deslocamento do recorte
+  const W = v.clientWidth, H = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
+  const e = $('cam').classList.contains('compacta') ? Math.max(W / vw, H / vh) : W / vw;
+  const ox = (W - vw * e) / 2, oy = $('cam').classList.contains('compacta') ? (H - vh * e) / 2 : 0, k = e / f, m = 6;
   box.innerHTML = rs.filter(r => r.boundingBox).map(r => { const b = r.boundingBox;
-    return '<i style="left:' + (b.x * k - m) + 'px;top:' + (b.y * k - m) + 'px;width:' + (b.width * k + 2 * m) + 'px;height:' + (b.height * k + 2 * m) + 'px"></i>'; }).join('');
+    return '<i style="left:' + (b.x * k + ox - m) + 'px;top:' + (b.y * k + oy - m) + 'px;width:' + (b.width * k + 2 * m) + 'px;height:' + (b.height * k + 2 * m) + 'px"></i>'; }).join('');
   clearTimeout(CAM.tMarca); CAM.tMarca = setTimeout(() => { box.innerHTML = ''; }, 500);
 }
 async function varrer() {
@@ -2001,7 +2098,7 @@ async function ligarCamera(id) {
 }
 function desligarCamera() {
   ligada = false; clearTimeout(CAM.timer); pararStream();
-  $('achou').innerHTML = ''; $('bLente').classList.add('hidden'); $('bLuz').classList.add('hidden');
+  $('achou').innerHTML = ''; $('bLente').classList.add('hidden'); $('bLuz').classList.add('hidden'); $('flash').className = '';
   $('bCam').textContent = 'Ligar câmera'; render();
 }
 $('bCam').onclick = async () => {
@@ -2015,7 +2112,7 @@ $('bCam').onclick = async () => {
     const nome = await ligarCamera();
     ligada = true; $('bCam').textContent = 'Desligar câmera'; render();
     const v = CAM.video;
-    msg('', 'Câmera ligada — vale a imagem toda', (CAM.nativo ? 'Leitor do sistema' : 'Leitor ZXing') + ' · ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight + ' · ' : '') + nome);
+    msg('', 'Câmera ligada — vale a imagem toda (a tarja verde ✓ no vídeo = leu)', (CAM.nativo ? 'Leitor do sistema' : 'Leitor ZXing') + ' · ' + (v.videoWidth ? v.videoWidth + '×' + v.videoHeight + ' · ' : '') + nome);
     varrer();
   } catch (e) {
     pararStream(); $('bCam').textContent = 'Ligar câmera';
