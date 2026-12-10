@@ -423,7 +423,9 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbxoa2FBttPSApIpOeLxBMWc
 const POLL_MS = 20000;          // atualização da tela (menu, inventário…)
 const POLL_RAPIDO_MS = 10000;   // 07/12/2026: na Expedição e na Separação, onde várias pessoas bipam juntas
 const PARADO_MS = 30000;        // 07/12/2026: leitura na fila há mais que isso = aviso vermelho no topo
-const LIMITE_API = { estado: 30000, bipar: 45000 };   // 07/12/2026: tempo máximo de espera por resposta (o resto: 5 min)
+const LIMITE_API = { estado: 30000, bipar: 120000 };   // 07/12/2026: tempo máximo de espera por resposta (o resto: 5 min)
+// 10/12/2026: bipar 45 s → 120 s. Com 45 s o aparelho desistia enquanto a planilha ainda gravava; ela terminava, mas o
+// aparelho mandava as mesmas caixas de novo ("repetido" 15 vezes na SERIAL_BIPAGENS) e o aviso vermelho não saía.
 const TITULOS = { menu: 'Leitor Sixxis', expedicao: 'Expedição', separacao: 'Separação', saida: 'Saída por pedido', inventario: 'Inventário', entrada: 'Entrada', devolucao: 'Devoluções', situacao: 'Situação', batismo: 'Batismo' };
 const ST = { BAT: 'BATIZADA', EST: 'EM ESTOQUE', EXP: 'EXPEDIDA', NL: 'NÃO LOCALIZADA', BX: 'BAIXADA' };
 
@@ -474,7 +476,9 @@ async function api(acao, extra, opt) {
   const ctl = opt.ctl || (typeof AbortController === 'function' ? new AbortController() : null);
   const t = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms) : 0;
   try {
-    const r = await fetch(API_URL + '?leitor=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ acao: acao, k: K }, extra || {})), signal: ctl ? ctl.signal : undefined });
+    const body = JSON.stringify(Object.assign({ acao: acao, k: K }, extra || {}));
+    // 10/12/2026: keepalive nas bipagens = o pedido não morre se a tela do iPhone apagar no meio do envio (limite 64 KB)
+    const r = await fetch(API_URL + '?leitor=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: acao === 'bipar' && body.length < 60000, signal: ctl ? ctl.signal : undefined });
     const j = await r.json();
     if (j.erro) { const e = new Error(j.erro); e.semAcesso = !!j.semAcesso; throw e; }
     return j;
@@ -489,6 +493,7 @@ let S = null;
 let FILA = ls.get('ldr_fila', []);
 const salvarFila = () => ls.set('ldr_fila', FILA);
 function normalizar(r) {
+  progLimpar();
   const s = { ver: r.ver, quem: r.quem, mapa: {}, porPref: {}, bat: r.bat || [], un: {}, log: r.log || [], mont: r.mont || [] };
   (r.mapa || []).forEach(m => { s.mapa[m[0]] = { prefixo: m[1], desc: m[2] }; s.porPref[m[1]] = m[0]; });
   // seminovos (18/11/2026): semi = SKU original → SKU seminovo · deSemi = SKU seminovo → SKU original
@@ -518,6 +523,7 @@ function jaExpedida(serial, u, destino) {
   return msg('er', 'Caixa já saiu em outro dia', serial + ' · ' + docU(u) + (u.saiu ? ' · expedida em ' + u.saiu : '') + ' — confira se é mesmo esta caixa (Situação › Rastrear)');
 }
 function aplicar(ev) {   // efeito local de uma bipagem (na hora e de novo depois de recarregar, enquanto não confirmada)
+  progLimpar();
   const u = ev.serial && S.un[ev.serial], n = ev.chave && S.rom.nfs[ev.chave];
   if (ev.tipo === 'entrada' && u && u.s !== ST.EXP) u.s = ST.EST;
   else if (ev.tipo === 'etiqueta' && n) n.etq = true;
@@ -595,7 +601,7 @@ function destravarEnvio(ms) {   // envio rodando há mais de ms: cancela, para s
 setInterval(() => {
   syncTxt();
   if (document.visibilityState !== 'visible' || !S) return;
-  destravarEnvio(60000);
+  destravarEnvio(130000);
   if (FILA.length && !enviando) enviar();
   const per = TELA === 'expedicao' || TELA === 'separacao' ? POLL_RAPIDO_MS : POLL_MS;
   if (!enviando && !carregando && Date.now() - ultCarga >= per) carregar(false);
@@ -743,7 +749,15 @@ const pref = sku => S.mapa[sku] ? S.mapa[sku].prefixo : sku;
 // 30/11/2026: a caixa só é exigida do produto que está no mapa E tem caixa batizada EM ESTOQUE (Lifes, SX200 Prime novo…).
 // Produto ainda não batizado (ou com as batizadas esgotadas) é ignorado: fica como as peças, sem bipagem de caixa.
 // Quando um produto novo for batizado e der entrada, ele passa a ser exigido sozinho. (Mesma regra no Leitor.gs.)
+// 10/12/2026: memória do progresso. A tela chamava progresso() umas 5 vezes por NF a cada leitura, e cada chamada varria
+// todas as caixas: no celular isso pesava a cada bipagem. Agora calcula uma vez e só refaz quando algo muda (aplicar/carregar).
+let PROG = null;
+const progLimpar = () => { PROG = null; };
 function progresso(n) {
+  if (!PROG) PROG = {};
+  return PROG[n.chave] || (PROG[n.chave] = progressoCalc(n));
+}
+function progressoCalc(n) {
   const cont = {}, est = {};
   Object.keys(S.un).forEach(s => { const u = S.un[s];
     if (u.s === ST.EST) est[u.sku] = (est[u.sku] || 0) + 1;
