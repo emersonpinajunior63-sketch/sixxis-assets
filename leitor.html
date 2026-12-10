@@ -191,6 +191,10 @@
   .sp-feitas li { padding: 6px 0; border-top: 1px solid #eef0f3; list-style: none; }
   .sp-feitas ul { padding: 0; margin: 0; }
   #spMsg { min-height: 0; }
+  /* conferência, 2ª bipagem (10/12/2026) */
+  tr.cf-ok td { background: #eaf6ec; } tr.cf-lib td { background: #fff4d6; } tr.cf-ab td { background: #e8f0fe; } tr.cf-esp td { color: #6b7480; }
+  .cf-sec td { background: #f4f5f7; font-size: 12px; font-weight: 700; color: #5b6470; text-transform: uppercase; letter-spacing: .04em; }
+  .cf-lib { border: 0; background: none; color: #8a6200; font-size: 12px; text-decoration: underline; padding: 2px 0; }
   #spMsg:empty { display: none; }
 </style>
 </head>
@@ -224,6 +228,7 @@
   <section id="t-menu" class="hidden">
     <div class="menu">
       <button data-ir="expedicao"><span class="ic">🚚</span><span>EXPEDIÇÃO<small>Romaneio do dia: etiqueta ou DANFE + produto</small></span></button>
+      <button data-ir="conferencia"><span class="ic">✅</span><span>CONFERÊNCIA<small>2ª bipagem antes de sair: etiqueta + caixa</small></span><span class="badge hidden" id="cfBadge"></span></button>
       <button data-ir="separacao"><span class="ic">🧺</span><span>SEPARAÇÃO<small>Vendas por transportadora: o que separar</small></span><span class="badge hidden" id="spBadge"></span></button>
       <button data-ir="saida"><span class="ic">🧾</span><span>SAÍDA POR PEDIDO<small>Venda sem NF: amarrar a caixa ao pedido</small></span></button>
       <button data-ir="inventario"><span class="ic">📋</span><span>INVENTÁRIO<small>Contar o que está no depósito</small></span></button>
@@ -273,6 +278,22 @@
     </div>
     <p class="muted">Bipou a caixa errada? Toque no serial dela, embaixo da NF, para tirar só aquela caixa ou movê-la para a NF aberta (funciona em qualquer aparelho, até o Novo dia).</p>
     <div class="card hidden" id="xResumo"></div>
+  </section>
+
+  <!-- CONFERÊNCIA, 2ª bipagem da expedição (10/12/2026): outra pessoa confere etiqueta × caixa antes de sair -->
+  <section id="t-conferencia" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-top:0">
+        <div><span class="grande" id="cfCont">0/0</span> <span class="muted">NFs conferidas</span></div>
+        <button class="btn claro" id="cfPend">Ver pendências</button>
+      </div>
+      <p class="muted" style="margin:4px 0 0">Bipe a <b>etiqueta</b> (ou a DANFE) e depois o <b>serial da caixa</b> em que ela está colada. Quem bipou a 1ª expedição não confere a mesma caixa.</p>
+    </div>
+    <div class="card hidden" id="cfResumo"></div>
+    <div class="card" style="padding:4px 8px">
+      <table><thead><tr><th>NF · loja</th><th>Produto</th><th class="ck" style="font-size:12px">Caixas</th></tr></thead><tbody id="cfLin"></tbody></table>
+      <p class="muted hidden" id="cfVazio" style="padding:8px"></p>
+    </div>
   </section>
 
   <!-- SEPARAÇÃO das vendas por transportadora (27/11/2026) -->
@@ -426,7 +447,7 @@ const PARADO_MS = 30000;        // 07/12/2026: leitura na fila há mais que isso
 const LIMITE_API = { estado: 30000, bipar: 120000 };   // 07/12/2026: tempo máximo de espera por resposta (o resto: 5 min)
 // 10/12/2026: bipar 45 s → 120 s. Com 45 s o aparelho desistia enquanto a planilha ainda gravava; ela terminava, mas o
 // aparelho mandava as mesmas caixas de novo ("repetido" 15 vezes na SERIAL_BIPAGENS) e o aviso vermelho não saía.
-const TITULOS = { menu: 'Leitor Sixxis', expedicao: 'Expedição', separacao: 'Separação', saida: 'Saída por pedido', inventario: 'Inventário', entrada: 'Entrada', devolucao: 'Devoluções', situacao: 'Situação', batismo: 'Batismo' };
+const TITULOS = { menu: 'Leitor Sixxis', expedicao: 'Expedição', conferencia: 'Conferência', separacao: 'Separação', saida: 'Saída por pedido', inventario: 'Inventário', entrada: 'Entrada', devolucao: 'Devoluções', situacao: 'Situação', batismo: 'Batismo' };
 const ST = { BAT: 'BATIZADA', EST: 'EM ESTOQUE', EXP: 'EXPEDIDA', NL: 'NÃO LOCALIZADA', BX: 'BAIXADA' };
 
 const $ = id => document.getElementById(id);
@@ -500,7 +521,8 @@ function normalizar(r) {
   s.semi = r.semi || {}; s.deSemi = {}; Object.keys(s.semi).forEach(k => { s.deSemi[s.semi[k]] = k; });
   // ped (25/11/2026): '4100 · AR BRASIL' quando a caixa saiu por pedido, sem NF
   // saiu (26/11/2026): 'dd/mm' em que a caixa saiu, só EXPEDIDA fora do romaneio aberto
-  (r.un || []).forEach(u => { s.un[u[0]] = { sku: u[1], n: u[2], b: u[3], s: u[4], nf: u[5], chave: u[6], ped: u[7] || '', saiu: u[8] || '' }; });
+  // conf / por (10/12/2026): conferência (2ª bipagem) e quem bipou a caixa na 1ª expedição (só EXPEDIDA no romaneio aberto)
+  (r.un || []).forEach(u => { s.un[u[0]] = { sku: u[1], n: u[2], b: u[3], s: u[4], nf: u[5], chave: u[6], ped: u[7] || '', saiu: u[8] || '', conf: u[9] || '', por: u[10] || '' }; });
   s.rom = { id: r.rom.id, lotes: r.rom.lotes || [], nfs: {}, ordem: [], envio: {} };
   (r.rom.nfs || []).forEach(n => { s.rom.nfs[n.chave] = n; s.rom.ordem.push(n.chave); if (n.envio) s.rom.envio[n.envio] = n.chave; });
   // separação das vendas por transportadora (27/11/2026): chave → NF da aba SERIAL_SEPARACAO (só as do romaneio aberto)
@@ -527,8 +549,10 @@ function aplicar(ev) {   // efeito local de uma bipagem (na hora e de novo depoi
   const u = ev.serial && S.un[ev.serial], n = ev.chave && S.rom.nfs[ev.chave];
   if (ev.tipo === 'entrada' && u && u.s !== ST.EXP) u.s = ST.EST;
   else if (ev.tipo === 'etiqueta' && n) n.etq = true;
-  else if (ev.tipo === 'caixa' && u && n) { u.s = ST.EXP; u.chave = n.chave; u.nf = n.nf; u.ped = ''; n.etq = true; }
-  else if (ev.tipo === 'desfazerCaixa' && u) { u.s = ST.EST; u.chave = ''; u.nf = ''; u.ped = ''; }
+  else if (ev.tipo === 'caixa' && u && n) { u.s = ST.EXP; u.chave = n.chave; u.nf = n.nf; u.ped = ''; n.etq = true; u.por = S.quem.nome; u.conf = ''; }
+  else if (ev.tipo === 'desfazerCaixa' && u) { u.s = ST.EST; u.chave = ''; u.nf = ''; u.ped = ''; u.conf = ''; }
+  else if (ev.tipo === 'confCaixa' && u && u.s === ST.EXP && u.chave === ev.chave && !u.conf) u.conf = S.quem.nome + ' · ' + agoraTxt();
+  else if (ev.tipo === 'confLiberar') Object.keys(S.un).forEach(x => { const v = S.un[x]; if (v.s === ST.EXP && v.chave === ev.chave && !v.conf) v.conf = CONF_LIB + ' · ' + S.quem.nome; });
   else if (ev.tipo === 'inv') { if (!S.inv) S.inv = { id: '', ini: agoraTxt(), b: {}, ord: [] }; if (!S.inv.b[ev.serial]) { S.inv.b[ev.serial] = 1; S.inv.ord.push(ev.serial); } }
   else if (ev.tipo === 'desfazerInv' && S.inv) { delete S.inv.b[ev.serial]; const i = S.inv.ord.lastIndexOf(ev.serial); if (i >= 0) S.inv.ord.splice(i, 1); }
 }
@@ -603,7 +627,7 @@ setInterval(() => {
   if (document.visibilityState !== 'visible' || !S) return;
   destravarEnvio(130000);
   if (FILA.length && !enviando) enviar();
-  const per = TELA === 'expedicao' || TELA === 'separacao' ? POLL_RAPIDO_MS : POLL_MS;
+  const per = TELA === 'expedicao' || TELA === 'separacao' || TELA === 'conferencia' ? POLL_RAPIDO_MS : POLL_MS;
   if (!enviando && !carregando && Date.now() - ultCarga >= per) carregar(false);
 }, 4000);
 // Voltou para o leitor (tela desbloqueada, troca de app): o iPhone pode ter matado o envio no meio — manda de novo.
@@ -628,7 +652,7 @@ function semAcesso(t) { mostrarLogin(t); }
 function mostrarLogin(t) {
   try { if (ligada) desligarCamera(); } catch (e) {}
   S = null; TELA = 'menu'; ABERTA = null; ULTIMAS = [];
-  ['t-inicio', 't-menu', 't-expedicao', 't-separacao', 't-saida', 't-inventario', 't-entrada', 't-devolucao', 't-situacao', 't-batismo', 'leitura'].forEach(id => $(id).classList.add('hidden'));
+  ['t-inicio', 't-menu', 't-expedicao', 't-conferencia', 't-separacao', 't-saida', 't-inventario', 't-entrada', 't-devolucao', 't-situacao', 't-batismo', 'leitura'].forEach(id => $(id).classList.add('hidden'));
   $('hVoltar').classList.add('hidden'); $('hTit').textContent = TITULOS.menu; $('hQuem').textContent = '';
   $('t-login').classList.remove('hidden');
   $('lgMsg').textContent = t || ''; $('lgMsg').classList.toggle('hidden', !t);
@@ -714,15 +738,16 @@ function ir(t) {
   TELA = t;
   if (t === 'separacao') SX_T = null;   // a separação sempre abre na lista de transportadoras (03/12/2026)
   document.body.classList.toggle('larga', t === 'separacao');
-  ['inicio', 'login', 'menu', 'expedicao', 'separacao', 'saida', 'inventario', 'entrada', 'devolucao', 'situacao', 'batismo'].forEach(x => $('t-' + x).classList.toggle('hidden', x !== t));
-  $('leitura').classList.toggle('hidden', !['expedicao', 'saida', 'inventario', 'entrada', 'devolucao', 'situacao'].includes(t));
+  ['inicio', 'login', 'menu', 'expedicao', 'conferencia', 'separacao', 'saida', 'inventario', 'entrada', 'devolucao', 'situacao', 'batismo'].forEach(x => $('t-' + x).classList.toggle('hidden', x !== t));
+  $('leitura').classList.toggle('hidden', !['expedicao', 'conferencia', 'saida', 'inventario', 'entrada', 'devolucao', 'situacao'].includes(t));
   $('hVoltar').classList.toggle('hidden', t === 'menu');
   $('hTit').textContent = TITULOS[t];
-  if (t !== 'menu') msg('', 'Pronto.', { entrada: 'Bipe as caixas do batismo.', expedicao: 'Bipe a etiqueta (ou a DANFE) e depois o produto.', saida: 'Busque o pedido e depois bipe as caixas.', inventario: 'Bipe as caixas do depósito.', devolucao: 'Bipe a caixa que voltou.', situacao: 'Bipe uma caixa para ver a história dela.' }[t] || '');
+  if (t !== 'menu') msg('', 'Pronto.', { entrada: 'Bipe as caixas do batismo.', expedicao: 'Bipe a etiqueta (ou a DANFE) e depois o produto.', conferencia: 'Bipe a etiqueta e depois o serial da caixa em que ela está colada.', saida: 'Busque o pedido e depois bipe as caixas.', inventario: 'Bipe as caixas do depósito.', devolucao: 'Bipe a caixa que voltou.', situacao: 'Bipe uma caixa para ver a história dela.' }[t] || '');
   window.scrollTo(0, 0);
   if (t === 'batismo') preLib('XLSX');
   if (t === 'devolucao') devAbrir();
   if (t === 'saida') saiAbrir();
+  if (t !== 'conferencia') CF_ABERTA = null;
   render();
 }
 const podeTela = t => t === 'batismo' ? faturista() : t === 'devolucao' || t === 'separacao' ? pode('expedicao') || faturista() : t === 'saida' ? pode('saida_pedido') || faturista() : pode(t);
@@ -734,6 +759,7 @@ function processar(txt) {
   const c = classificar(txt);
   if (TELA === 'entrada') entrada(c);
   else if (TELA === 'expedicao') expedicao(c);
+  else if (TELA === 'conferencia') conferencia(c);
   else if (TELA === 'inventario') inventario(c);
   else if (TELA === 'saida') { saida(c); return; }
   else if (TELA === 'devolucao') { devolucao(c); return; }
@@ -839,9 +865,121 @@ function expedicao(c) {
   enfileirar({ tipo: 'caixa', serial: c.v, chave: n.chave });
   ULTIMAS.push(c.v);
   if (!p.serial) return msg('ok', c.v, u.sku + (semiDe(u.sku) ? ' (seminova)' : '') + ' · caixa ' + ((p.cx || 0) + 1) + ' de ' + fmtQ(p.qtd));
-  if (completo(n)) return msg('ok', '✅ NF ' + n.nf + ' conferida', 'Pode fechar o volume. Próxima!');
+  if (completo(n)) return n.cfx ? msg('ok', '✅ NF ' + n.nf + ' completa', 'Pode fechar o volume. Antes de sair, passa pela Conferência (2ª bipagem).') : msg('ok', '✅ NF ' + n.nf + ' conferida', 'Pode fechar o volume. Próxima!');
   msg('ok', c.v, u.sku + ' · ' + (p.feito + 1) + ' de ' + fmtQ(p.qtd));
 }
+// ================= CONFERÊNCIA — 2ª bipagem da expedição (10/12/2026) =================
+// Outra pessoa (tela "Leitor Conferência") bipa de novo a etiqueta e o serial da caixa em que ela está colada, antes de sair.
+// Só as NFs com caixa batizada (mesma regra da Expedição). A lista não mostra os seriais: quem confere lê o que está na caixa.
+// Quem bipou a caixa na 1ª expedição não confere a mesma caixa (a planilha também recusa).
+const CONF_LIB = 'SEM CONFERÊNCIA';
+let CF_ABERTA = null;
+const cxDe = ch => Object.keys(S.un).filter(s => { const u = S.un[s]; return u.s === ST.EXP && u.chave === ch; });
+const ehLib = c => String(c || '').indexOf(CONF_LIB) === 0;
+// sit: sem (nenhuma caixa bipada) · exp (1ª expedição incompleta) · conf (a conferir) · ok (conferida) · lib (liberada sem conferência)
+function cfInfo(n) {
+  const cx = cxDe(n.chave), eu = S.quem.nome;
+  const feitas = cx.filter(s => S.un[s].conf).length, minhas = cx.filter(s => S.un[s].por && S.un[s].por === eu).length;
+  const sit = !cx.length ? 'sem' : !completo(n) ? 'exp' : feitas < cx.length ? 'conf' : cx.every(s => ehLib(S.un[s].conf)) ? 'lib' : 'ok';
+  return { cx: cx, feitas: feitas, minhas: minhas, sit: sit };
+}
+// NFs da conferência: do romaneio aberto, com caixa batizada, que exigem a 2ª bipagem (ou já tiveram alguma caixa conferida)
+const cfNfs = () => nfsRom().filter(n => !fora(n) && (n.cfx || cxDe(n.chave).some(s => S.un[s].conf)));
+// marca na Expedição
+function cfTag(n) {
+  if (n.canc || fora(n) || !(n.cfx || cxDe(n.chave).some(s => S.un[s].conf))) return '';
+  const f = cfInfo(n);
+  if (f.sit === 'ok') return ' <span class="tag t-ok">conferida</span>';
+  if (f.sit === 'lib') return ' <span class="tag t-av">sem conferência</span>';
+  if (f.sit === 'conf') return ' <span class="tag t-av">a conferir ' + f.feitas + '/' + f.cx.length + '</span>';
+  return '';
+}
+function cfAlerta(motivo, serial, chave) { enfileirar({ tipo: 'confAlerta', motivo: motivo, serial: serial || '', chave: chave || '' }); }
+function conferencia(c) {
+  if (!pode('conferencia')) return;
+  if (c.tipo === 'envio' || c.tipo === 'chave') {
+    const ch = c.tipo === 'envio' ? S.rom.envio[c.v] : c.v, n = ch && S.rom.nfs[ch];
+    CF_ABERTA = null;
+    if (!n) {
+      cfAlerta('etiqueta fora do romaneio (' + (c.tipo === 'envio' ? 'envio ML ' : 'chave ') + c.v + ')', '', c.tipo === 'chave' ? c.v : '');
+      return msg('er', c.tipo === 'envio' ? 'Etiqueta ML fora do romaneio' : 'NF ' + parseInt(c.v.substr(25, 9), 10) + ' fora do romaneio', 'NÃO carregue: separe o volume e avise o faturista');
+    }
+    if (n.canc) { cfAlerta('NF ' + n.nf + ' CANCELADA lida na conferência', '', n.chave); return msg('er', 'NF ' + n.nf + ' CANCELADA', 'NÃO carregue: separe o volume e avise o faturista'); }
+    if (fora(n)) return msg('av', rotulo(n) + ' · sem produto batizado', 'Esta NF não tem conferência de caixa');
+    const f = cfInfo(n);
+    if (f.sit === 'sem' || f.sit === 'exp') {
+      const falta = progresso(n).filter(p => p.serial && p.feito < p.qtd).map(p => pref(p.sku) + ' ' + p.feito + '/' + fmtQ(p.qtd)).join(', ');
+      return msg('er', rotulo(n) + ': 1ª expedição incompleta', (falta ? 'Falta bipar na Expedição: ' + falta + '. ' : '') + 'NÃO carregue ainda.');
+    }
+    if (f.minhas >= f.cx.length) return msg('er', 'Você fez a 1ª expedição da NF ' + n.nf, 'A conferência tem que ser de outra pessoa');
+    if (f.sit === 'ok' || f.sit === 'lib') return msg('av', 'NF ' + n.nf + ' já ' + (f.sit === 'lib' ? 'liberada sem conferência' : 'conferida'), 'Pode carregar. Se for outro volume, bipe a etiqueta dele.');
+    CF_ABERTA = n.chave;
+    enfileirar({ tipo: 'confEtq', chave: n.chave });
+    return msg('ok', rotulo(n), 'Agora bipe o serial da caixa' + (f.cx.length > 1 ? ' · ' + f.feitas + ' de ' + f.cx.length + ' conferida(s)' : ''));
+  }
+  if (c.tipo !== 'serial') return msg('er', 'Código não reconhecido', c.v);
+  const u = S.un[c.v];
+  if (!u) return msg('er', 'Serial não cadastrado', c.v);
+  const n = CF_ABERTA && S.rom.nfs[CF_ABERTA];
+  if (!n) return msg('er', 'Bipe primeiro a etiqueta', 'Leia a etiqueta (ou a DANFE) colada nesta caixa e depois o serial ' + c.v);
+  if (u.s !== ST.EXP) {
+    cfAlerta('caixa ' + u.s + ' com a etiqueta da NF ' + n.nf, c.v, n.chave);
+    return msg('er', 'CAIXA ERRADA: não foi expedida', c.v + ' está ' + u.s + ' · a etiqueta é da NF ' + n.nf + '. NÃO carregue: chame a expedição.');
+  }
+  if (u.chave !== n.chave) {
+    const o = u.chave && S.rom.nfs[u.chave];
+    cfAlerta('etiqueta trocada · caixa da ' + (o ? 'NF ' + o.nf : docU(u)) + ' com a etiqueta da NF ' + n.nf, c.v, n.chave);
+    return msg('er', 'ETIQUETA TROCADA!', c.v + ' é da ' + (o ? 'NF ' + o.nf + ' (' + o.loja + ')' : docU(u) || 'outra NF') + ', mas a etiqueta é da NF ' + n.nf + '. NÃO carregue: chame a expedição.');
+  }
+  if (u.por && u.por === S.quem.nome) return msg('er', 'Você bipou esta caixa na 1ª expedição', 'A conferência tem que ser de outra pessoa');
+  if (u.conf) return msg('av', 'Caixa já conferida', c.v + ' · ' + u.conf);
+  enfileirar({ tipo: 'confCaixa', serial: c.v, chave: n.chave });
+  const f = cfInfo(n);
+  if (f.feitas >= f.cx.length) { CF_ABERTA = null; return msg('ok', '✅ NF ' + n.nf + ' conferida', 'Pode carregar. Próxima etiqueta!'); }
+  msg('ok', c.v + ' conferida', 'NF ' + n.nf + ' · ' + f.feitas + ' de ' + f.cx.length + ' · bipe a próxima caixa desta NF');
+}
+function cfRender() {
+  const nfs = cfNfs(), info = {}; nfs.forEach(n => { info[n.chave] = cfInfo(n); });
+  const okN = nfs.filter(n => info[n.chave].sit === 'ok' || info[n.chave].sit === 'lib').length;
+  const aConf = nfs.filter(n => info[n.chave].sit === 'conf').length;
+  $('cfCont').textContent = okN + '/' + nfs.length;
+  $('cfBadge').textContent = aConf ? String(aConf) : ''; $('cfBadge').classList.toggle('hidden', !aConf || !podeTela('conferencia'));
+  $('cfVazio').textContent = 'Nenhuma NF com caixa batizada para conferir no romaneio de hoje.';
+  $('cfVazio').classList.toggle('hidden', nfs.length > 0);
+  const pendS = {}; FILA.forEach(e => { if (e.tipo === 'confCaixa') pendS[e.chave] = 1; });
+  const ordem = { conf: 0, exp: 1, sem: 1, ok: 2, lib: 2 }, sec = ['A conferir', 'Esperando a 1ª expedição', 'Conferidas'];
+  const L = nfs.slice().sort((a, b) => (a.chave === CF_ABERTA ? -1 : b.chave === CF_ABERTA ? 1 : 0) || ordem[info[a.chave].sit] - ordem[info[b.chave].sit]);
+  let ult = -1;
+  $('cfLin').innerHTML = L.map(n => {
+    const f = info[n.chave], g = ordem[f.sit], ab = n.chave === CF_ABERTA;
+    const cab = !ab && g !== ult ? '<tr class="cf-sec"><td colspan="3">' + sec[g] + '</td></tr>' : ''; if (!ab) ult = g;
+    const cls = ab ? 'cf-ab' : f.sit === 'ok' ? 'cf-ok' : f.sit === 'lib' ? 'cf-lib' : g === 1 ? 'cf-esp' : '';
+    const quem = f.sit === 'ok' ? 'conferiu: ' + [...new Set(f.cx.filter(s => !ehLib(S.un[s].conf)).map(s => S.un[s].conf.split(' · ')[0]))].join(', ') : '';
+    return cab + '<tr class="' + cls + '"><td><b>' + esc(n.nf) + '</b><div class="muted">' + esc(n.loja) + '</div>' + (n.ped ? '<div class="ped">Ped. ' + esc(n.ped) + '</div>' : '') + '<span class="tag t-cz">' + (n.envio ? 'ML' : 'DANFE') + '</span>' +
+      (f.sit === 'lib' ? ' <span class="tag t-av">liberada sem conferência</span>' : '') +
+      (f.sit === 'conf' && faturista() ? '<div><button type="button" class="cf-lib" data-cflib="' + esc(n.chave) + '">liberar sem conferência</button></div>' : '') + '</td>' +
+      '<td>' + progresso(n).filter(p => p.serial || p.cx).map(p => '<div><b>' + esc(pref(p.sku)) + '</b> × ' + fmtQ(p.qtd) + '</div>').join('') + (quem ? '<div class="muted">' + esc(quem) + '</div>' : '') + '</td>' +
+      '<td class="ck">' + (f.sit === 'ok' ? (pendS[n.chave] ? '⏳' : '✅') : f.sit === 'lib' ? '⚠️' : g === 1 ? '—' : f.feitas + '/' + f.cx.length) + '</td></tr>';
+  }).join('');
+}
+$('cfLin').addEventListener('click', e => {
+  const b = e.target.closest('[data-cflib]'); if (!b || !faturista()) return;
+  const n = S.rom.nfs[b.dataset.cflib]; if (!n) return;
+  confirmar(b, 'liberar sem conferência', () => {
+    enfileirar({ tipo: 'confLiberar', chave: n.chave, motivo: 'liberada pelo faturista no leitor' });
+    if (CF_ABERTA === n.chave) CF_ABERTA = null;
+    render(); msg('av', 'NF ' + n.nf + ' liberada sem conferência', 'Fica registrado na planilha e no rastreio');
+  });
+});
+$('cfPend').onclick = () => {
+  const nfs = cfNfs(), inf = n => cfInfo(n);
+  const conf = nfs.filter(n => inf(n).sit === 'conf'), esp = nfs.filter(n => ['sem', 'exp'].includes(inf(n).sit));
+  const li = (n, x) => '<li><b>NF ' + esc(n.nf) + '</b> · ' + esc(n.loja) + (n.ped ? ' · ped. ' + esc(n.ped) : '') + ' — ' + x + '</li>';
+  const box = $('cfResumo'); box.classList.remove('hidden');
+  box.innerHTML = '<h3>Pendências da conferência</h3>' + (!conf.length && !esp.length ? '<p>✅ Nenhuma. Tudo o que foi expedido está conferido.</p>' : '') +
+    (conf.length ? '<p class="muted">Expedidas e ainda sem conferência (não podem sair assim)</p><ul class="l">' + conf.map(n => { const f = inf(n); return li(n, f.feitas + ' de ' + f.cx.length + ' caixa(s)'); }).join('') + '</ul>' : '') +
+    (esp.length ? '<p class="muted">Esperando a 1ª expedição</p><ul class="l">' + esp.map(n => li(n, progresso(n).filter(p => p.serial).map(p => pref(p.sku) + ' ' + p.feito + '/' + fmtQ(p.qtd)).join(', '))).join('') + '</ul>' : '');
+};
 $('xDesfazer').onclick = () => {
   const s = ULTIMAS.pop(); if (!s) return msg('av', 'Nada para desfazer neste aparelho');
   enfileirar({ tipo: 'desfazerCaixa', serial: s }); render(); msg('av', 'Desfeito: ' + s, 'Voltou para EM ESTOQUE');
@@ -859,6 +997,7 @@ function desfRender() {
   const podeMover = nD && !nD.canc && nD.chave !== n.chave && progresso(nD).some(p => p.sku === u.sku && cabe(p));
   box.classList.remove('hidden');
   box.innerHTML = '<h3>' + (podeMover ? 'Esta caixa está na NF ' + esc(n.nf) : 'Tirar esta caixa da NF?') + '</h3><p><b class="mono">' + esc(DESF) + '</b> · ' + esc(pref(u.sku)) + '<br>NF ' + esc(n.nf) + ' · ' + esc(n.loja) + '</p>' +
+    (u.conf ? '<p class="tag t-av">Já conferida (' + esc(u.conf) + '): a conferência vai ter que ser feita de novo.</p>' : '') +
     (podeMover ? '<p class="muted"><b>Mover</b>: a caixa sai da NF ' + esc(n.nf) + ' e entra na NF ' + esc(nD.nf) + '. A NF ' + esc(n.nf) + ' fica incompleta: bipe outra caixa para ela.</p>' +
       '<div class="row"><button class="btn" id="xDesfMover" style="flex:1">Mover para a NF ' + esc(nD.nf) + '</button></div>' : '') +
     '<p class="muted">' + (podeMover ? '<b>Desfazer</b>: ' : '') + 'A caixa volta para EM ESTOQUE e a NF fica incompleta: depois é só bipar a caixa certa.</p>' +
@@ -910,7 +1049,7 @@ function confirmar(btn, rotuloBtn, fn) {
 $('xNovoDia').onclick = function () {
   confirmar(this, 'Novo dia', async () => {
     try { msg('', 'Começando um novo dia…'); await esperarFila(); const r = await api('novoDia'); ABERTA = null; ULTIMAS = [];
-      await carregar(true); msg('ok', 'Novo romaneio aberto', r.ok + ' NF(s) conferidas ficaram no dia anterior · ' + r.leva + ' incompleta(s) passaram para hoje' + (r.fora ? ' · ' + r.fora + ' sem produto batizado ficaram no dia anterior' : '')); }
+      await carregar(true); msg('ok', 'Novo romaneio aberto', r.ok + ' NF(s) conferidas ficaram no dia anterior · ' + r.leva + ' incompleta(s) passaram para hoje' + (r.semConf ? ' (' + r.semConf + ' só faltando a conferência)' : '') + (r.fora ? ' · ' + r.fora + ' sem produto batizado ficaram no dia anterior' : '')); }
     catch (e) { msg('er', 'Não foi possível', e.message); }
   });
 };
@@ -1433,7 +1572,7 @@ function saiRender() {
     (d.tipo ? ' <span class="tag t-cz">' + esc(d.tipo) + '</span>' : '') + '</p>';
   if (d.bloqueio) h += '<div class="aviso">' + esc(d.bloqueio) + '</div>';
   else if (d.aviso) h += '<div class="aviso">' + esc(d.aviso) + '</div>';
-  if (d.itens.length) h += '<table><thead><tr><th>Produto</th><th class="ck">Caixas</th></tr></thead><tbody>' + d.itens.map(it => {
+  if (d.itens.length) h += '<table><thead><tr><th>Produto</th><th class="ck" style="font-size:12px">Caixas</th></tr></thead><tbody>' + d.itens.map(it => {
     const n = saiConta(it.sku), ok = n >= it.qtd;
     return '<tr' + (it.serial && ok ? ' class="feita"' : '') + '><td><b>' + esc(it.serial ? pref(semiDe(it.sku) || it.sku) : it.sku) + '</b>' + (it.semi ? ' <span class="semi">SEMINOVA</span>' : '') +
       '<div class="muted">' + esc(it.desc || it.sku) + (it.serial ? '' : ' · sem serial') + '</div></td><td class="ck">' + (it.serial ? n + '/' + fmtQ(it.qtd) : '<span class="muted">—</span>') + '</td></tr>';
@@ -1866,8 +2005,8 @@ function render() {
   if (!S) return;
   $('hQuem').textContent = S.quem.nome; syncTxt();
   document.querySelectorAll('.menu [data-ir]').forEach(b => { const t = b.dataset.ir, ok = podeTela(t);
-    b.classList.toggle('trava', !ok); b.disabled = !ok; b.classList.toggle('hidden', (t === 'batismo' || t === 'saida') && !ok);
-    b.querySelector('.ic').textContent = ok ? { expedicao: '🚚', separacao: '🧺', saida: '🧾', inventario: '📋', entrada: '📦', devolucao: '↩️', situacao: '📊', batismo: '🏷️' }[t] : '🔒'; });
+    b.classList.toggle('trava', !ok); b.disabled = !ok; b.classList.toggle('hidden', (t === 'batismo' || t === 'saida' || t === 'conferencia') && !ok);
+    b.querySelector('.ic').textContent = ok ? { expedicao: '🚚', conferencia: '✅', separacao: '🧺', saida: '🧾', inventario: '📋', entrada: '📦', devolucao: '↩️', situacao: '📊', batismo: '🏷️' }[t] : '🔒'; });
   // devoluções aguardando NF-e (só o faturista vê o número)
   const nAg = faturista() && DEVL && DEVL.aguard ? DEVL.aguard.length : 0;
   $('devBadge').textContent = nAg ? nAg + ' NF-e' : ''; $('devBadge').classList.toggle('hidden', !nAg);
@@ -1901,12 +2040,15 @@ function render() {
     if (n.canc) return '<tr class="canc"><td><b>' + esc(n.nf) + '</b><div>' + esc(n.loja) + '</div>' + pedTxt(n) + '</td><td colspan="3"><b>CANCELADA</b> — não expedir</td></tr>';
     const p = progresso(n), done = completo(n), ab = ABERTA === n.chave && !done, bx = cxNF[n.chave] || {};
     const sp = S.sep[n.chave], spTag = !sp || sp.sit === SP_ST.FORA ? '' : sp.sit === SP_ST.COL ? ' <span class="tag t-ok">coletada ' + esc(sp.col.slice(6)) + '</span>' : sp.sit === SP_ST.OK ? ' <span class="tag t-ok">separada · ' + sp.volSep + ' vol</span>' : ' <span class="tag t-av">a separar</span>';
-    return '<tr class="' + (done ? 'feita' : ab ? 'aberta' : '') + '"><td><b>' + esc(n.nf) + '</b><div class="muted">' + esc(n.loja) + '</div>' + pedTxt(n) + '<span class="tag t-cz">' + (n.envio ? 'ML' : 'DANFE') + '</span>' + spTag + '</td>' +
+    return '<tr class="' + (done ? 'feita' : ab ? 'aberta' : '') + '"><td><b>' + esc(n.nf) + '</b><div class="muted">' + esc(n.loja) + '</div>' + pedTxt(n) + '<span class="tag t-cz">' + (n.envio ? 'ML' : 'DANFE') + '</span>' + spTag + cfTag(n) + '</td>' +
       '<td>' + p.map(x => '<div><b>' + esc(x.serial ? pref(x.sku) : x.sku) + '</b> × ' + fmtQ(x.qtd) + (x.serial ? '' : x.semBat ? ' <span class="tag t-cz">sem batismo</span>' : ' <span class="tag t-av">pela NF</span>') +
         (bx[x.sku] ? bx[x.sku].sort().map(s => '<button type="button" class="sers' + (pendS[s] ? ' pend' : '') + '" data-desf="' + esc(s) + '">' + esc(s) + (pendS[s] ? ' ⏳' : '') + '<span class="x">✕</span></button>').join('') : '') + '</div>').join('') + '</td>' +
       '<td class="ck">' + (n.etq ? (pendEtq[n.chave] ? '⏳' : '✅') : '⬜') + '</td><td class="ck">' + (done ? (pendCx[n.chave] ? '⏳' : '✅') : p.some(x => x.serial && x.feito) ? p.filter(x => x.serial).map(x => x.feito + '/' + fmtQ(x.qtd)).join(' ') : '⬜') + '</td></tr>';
   }).join('') + (foraL.length ? '<tr class="fora"><td colspan="4"><details id="rForaDet"' + (FORA_ABERTO ? ' open' : '') + '><summary><b>' + foraL.length + ' NF(s) sem produto batizado</b> — não precisam de bipagem</summary>' +
     '<ul class="l">' + foraL.map(n => '<li><b>NF ' + esc(n.nf) + '</b> · ' + esc(n.loja) + (n.ped ? ' · ped. ' + esc(n.ped) : '') + '<br><span class="muted">' + esc(n.itens.map(i => i.sku + ' × ' + fmtQ(i.qtd)).join(', ')) + '</span></li>').join('') + '</ul></details></td></tr>' : '');
+
+  // conferência, 2ª bipagem (10/12/2026)
+  cfRender();
 
   // separação (27/11/2026)
   sepRender();
@@ -1969,7 +2111,7 @@ $('sBusca').oninput = buscar;
 $('sRes').onclick = e => { const a = e.target.closest('[data-rast]'); if (!a) return; e.preventDefault(); $('rastIn').value = a.dataset.rast; rastrear(a.dataset.rast); $('rastCard').scrollIntoView({ behavior: 'smooth' }); };
 
 // ================= RASTREAR (história da caixa) =================
-const MODO_TXT = { 'BATISMO': '🏷️ Batizada', 'ENTRADA': '📦 Entrada', 'EXPEDIÇÃO': '🚚 Expedição', 'INVENTÁRIO': '📋 Inventário', 'ESTOQUE': '🧾 Estoque', 'DEVOLUÇÃO': '↩️ Devolução', 'BAIXA': '🗑️ Baixa', 'SEPARAÇÃO': '🧺 Separação', 'COLETA': '🚛 Coleta' };
+const MODO_TXT = { 'BATISMO': '🏷️ Batizada', 'ENTRADA': '📦 Entrada', 'EXPEDIÇÃO': '🚚 Expedição', 'INVENTÁRIO': '📋 Inventário', 'ESTOQUE': '🧾 Estoque', 'DEVOLUÇÃO': '↩️ Devolução', 'BAIXA': '🗑️ Baixa', 'SEPARAÇÃO': '🧺 Separação', 'COLETA': '🚛 Coleta', 'CONFERÊNCIA': '✅ Conferência' };
 async function rastrear(serial) {
   serial = String(serial || '').trim().toUpperCase(); if (!serial) return;
   const box = $('rastRes'); box.innerHTML = '<p class="muted">Buscando ' + esc(serial) + '…</p>';
