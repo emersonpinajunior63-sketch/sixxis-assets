@@ -1144,7 +1144,8 @@ $('rArq').onchange = async function () {
     const r = await api('lote', { nfs, canc, vinc });
     await carregar(true);
     // NF do Mercado Livre deste lote que continua sem etiqueta ligada (esqueceu o PDF, ou o PDF não era o original)
-    const mlSem = nfs.filter(n => n.canal === 'Mercado Livre' && S.rom.nfs[n.chave] && !S.rom.nfs[n.chave].envio && !S.rom.nfs[n.chave].canc);
+    // 17/12/2026: com transportadora no XML é entrega a combinar (não tem etiqueta do ML), então não avisa
+    const mlSem = nfs.filter(n => n.canal === 'Mercado Livre' && !(n.transp && n.transp.nome) && S.rom.nfs[n.chave] && !S.rom.nfs[n.chave].envio && !S.rom.nfs[n.chave].canc);
     const avisos = [];
     if (pdfImagem) avisos.push('⚠ ' + (pdfImagem > 1 ? pdfImagem + ' PDFs não têm' : 'O PDF não tem') + ' texto (foi impresso como imagem): use o arquivo original do Etiqueta Casada');
     if (mlSem.length) avisos.push('⚠ ' + mlSem.length + ' NF(s) do Mercado Livre sem etiqueta ligada (' + mlSem.slice(0, 5).map(n => n.nf).join(', ') + (mlSem.length > 5 ? '…' : '') + '): adicione o PDF da etiqueta casada');
@@ -1217,10 +1218,11 @@ function spCard(e) {
   const info = [e.frete ? esc(e.frete) : '', e.vFrete > 0 ? 'frete ' + brl(e.vFrete) : '', e.vol ? e.vol + ' vol. na NF' : '', e.peso ? fmtQ(e.peso) + ' kg' : ''].filter(Boolean).join(' · ');
   // transportadora, volumes e valor do frete vêm só do XML: faltando, é aviso (a nota precisa sair com eles)
   // marketplace (ML, Shopee…): sai pela etiqueta casada, sem os avisos de transportadora/volumes/frete
-  const semT = !e.mkt && !e.transp, semV = !e.mkt && !(e.vol > 0), semF = !e.mkt && !(e.vFrete > 0);
+  // 17/12/2026: frete zerado é normal na entrega nossa (SIXXIS DO BRASIL) e na retirada pelo cliente (e.fz, do servidor)
+  const ret = e.tg === 'RETIRADA PELO CLIENTE', semT = !e.mkt && !e.transp && !ret, semV = !e.mkt && !(e.vol > 0), semF = !e.mkt && !e.fz && !(e.vFrete > 0);
   const falt = [semT ? 'a transportadora' : '', semV ? 'os volumes' : '', semF ? 'o valor do frete' : ''].filter(Boolean);
   if (e.mkt) h += '<div class="tr">🏷 <b>' + esc(e.canal || 'Marketplace') + '</b> · etiqueta casada' + (n && n.envio ? ' · envio ' + esc(n.envio) : '') + '</div>';
-  else h += '<div class="tr' + (falt.length ? ' sem' : '') + '">🚚 ' + (semT ? '' : '<b>' + esc(e.transp) + '</b>') + (info ? (semT ? '' : ' · ') + '<span class="muted">' + info + '</span>' : '') +
+  else h += '<div class="tr' + (falt.length ? ' sem' : '') + '">' + (ret ? '🙋 ' : '🚚 ') + (semT ? '' : '<b>' + esc(ret ? e.tg : e.transp) + '</b>') + (e.venda ? ' <span class="tag t-cz">venda ' + esc(e.venda) + '</span>' : '') + (info ? (semT ? '' : ' · ') + '<span class="muted">' + info + '</span>' : '') +
     (falt.length ? '<br><b style="color:var(--er)">⚠ Nota sem ' + falt.map(x => x.replace(/^(a|os|o) /, '')).join(', ').replace('valor do frete', 'frete') + '</b>' + (fat ? '' : ' <span class="muted">· avise o faturista</span>') : '') +
     // faturista: define a transportadora que faltou no XML (ou troca a errada) — 27/11/2026
     (fat && !col && !canc ? ' <button class="sp-lnk" data-spa="transp">' + (semT ? 'definir transportadora' : 'trocar') + '</button>' : '') + '</div>';
