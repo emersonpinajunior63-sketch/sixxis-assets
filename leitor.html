@@ -721,7 +721,8 @@ function flash(tipo, titulo, sub) {
 // ---------- o que foi lido? ----------
 function classificar(txt) {
   const t = String(txt || '').trim();
-  try { const j = JSON.parse(t); if (j && j.id && j.t === 'lm') return { tipo: 'envio', v: String(j.id) }; } catch (e) {}
+  // QR do Mercado Livre: etiqueta comum = {"id":"…","t":"lm"} · FLEX (18/12/2026) = {"id":"…","sender_id":…,"hash_code":…}, sem o "t"
+  try { const j = JSON.parse(t); if (j && j.id && (j.t === 'lm' || (j.sender_id && /^\d{11}$/.test(String(j.id))))) return { tipo: 'envio', v: String(j.id) }; } catch (e) {}
   const dig = t.replace(/\s/g, '');
   if (/^\d{11}$/.test(dig)) return { tipo: 'envio', v: dig };
   if (/^\d{44}$/.test(dig)) return { tipo: 'chave', v: dig };
@@ -1122,10 +1123,13 @@ async function vinculosDoPdf(bytes) {   // por página: envio do ML ("483302 928
     const tc = await (await doc.getPage(i)).getTextContent();
     if (tc.items.some(x => /\d/.test(x.str))) comTexto++;
     const txt = tc.items.map(x => x.str).join(' ').replace(/\s+/g, ' '), tok = txt.split(' ');
-    let envio = null;
-    for (let j = 0; j + 1 < tok.length; j++) if (/^\d{6}$/.test(tok[j]) && /^\d{5}$/.test(tok[j + 1])) { envio = tok[j] + tok[j + 1]; break; }
+    // etiqueta FLEX (18/12/2026): o número vem escrito "Envio: 4887662 7971" (7 + 4 dígitos), não nos dois blocos 6 + 5 da etiqueta comum
+    const mFlex = txt.match(/\bEnvio\s*:\s*((?:\d ?){10}\d)(?!\d)/i);
+    let envio = mFlex ? mFlex[1].replace(/\D/g, '') : null;
+    if (!envio) for (let j = 0; j + 1 < tok.length; j++) if (/^\d{6}$/.test(tok[j]) && /^\d{5}$/.test(tok[j + 1])) { envio = tok[j] + tok[j + 1]; break; }
     const m = txt.match(/(?:\d{4} ){10}\d{4}/), chave = m ? m[0].replace(/\D/g, '') : null;
     if (envio) ultimo = envio;
+    else if (/\bFLEX\b/.test(txt)) ultimo = null;   // FLEX sem número legível não herda o envio da etiqueta anterior (NF 1764 em 15/12 ficou com o da 4161)
     if (chave && (envio || ultimo)) pares.push({ envio: envio || ultimo, chave });
   }
   pares.semTexto = comTexto === 0;   // PDF "impresso em PDF" (Microsoft Print to PDF etc.): virou imagem, não dá para ligar nada
@@ -1145,7 +1149,8 @@ $('rArq').onchange = async function () {
     await carregar(true);
     // NF do Mercado Livre deste lote que continua sem etiqueta ligada (esqueceu o PDF, ou o PDF não era o original)
     // 17/12/2026: com transportadora no XML é entrega a combinar (não tem etiqueta do ML), então não avisa
-    const mlSem = nfs.filter(n => n.canal === 'Mercado Livre' && !(n.transp && n.transp.nome) && S.rom.nfs[n.chave] && !S.rom.nfs[n.chave].envio && !S.rom.nfs[n.chave].canc);
+    // 18/12/2026: NF só com produto sem batismo não é bipada, então também não avisa
+    const mlSem = nfs.filter(n => n.canal === 'Mercado Livre' && !(n.transp && n.transp.nome) && S.rom.nfs[n.chave] && !S.rom.nfs[n.chave].envio && !S.rom.nfs[n.chave].canc && !fora(S.rom.nfs[n.chave]));
     const avisos = [];
     if (pdfImagem) avisos.push('⚠ ' + (pdfImagem > 1 ? pdfImagem + ' PDFs não têm' : 'O PDF não tem') + ' texto (foi impresso como imagem): use o arquivo original do Etiqueta Casada');
     if (mlSem.length) avisos.push('⚠ ' + mlSem.length + ' NF(s) do Mercado Livre sem etiqueta ligada (' + mlSem.slice(0, 5).map(n => n.nf).join(', ') + (mlSem.length > 5 ? '…' : '') + '): adicione o PDF da etiqueta casada');
